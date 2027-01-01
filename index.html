@@ -288,7 +288,18 @@ Object.assign(LIB,{
  snatch:{d:2.4,tall:1,k:[[0,{h:[88,166],t:58,a:-42,l:74,b:-50}],[.3,{h:[116,151],t:0,a:95,l:58,b:110}],[.48,high],[.62,high],[1,{h:[88,166],t:58,a:-42,l:74,b:-50}]]},
  highpull:{d:2,es:-1,k:[[0,low],[.4,{...stand,a:78,l:42,b:20}],[.5,{...stand,a:78,l:42,b:20}],[1,low]]},
  plank:{d:3,push:1,k:[[0,{h:[148,193],t:54}],[.5,{h:[149,195],t:54}],[1,{h:[148,193],t:54}]]}});
-const art=m=>m.k||m.front?m:Object.hasOwn(LIB,m.anim||'')?LIB[m.anim]:null;
+/* Which animation suits a move: Claude's choice if it made one, otherwise worked out from the name. Works on workouts saved earlier too */
+const ONE=new Set(['row','clean','swing','press','pushpress','thruster','highpull','deadlift']);
+const D3=new Set([...Object.keys(LIB),...[...ONE].map(x=>x+'1'),'snatch1','lunge','sidelunge','sldl','windmill','situp','twist','bridge','floorpress','goodmorning','calfraise','jumpsquat','carry','climber','renegade']);
+const WORDS=[[/get[\s-]*ups?\b|figure|around[\s-]the|burpee|dead[\s-]?bug|bird[\s-]?dog|jumping jack|skipping|leg raise|hollow/,''],[/windmill/,'windmill'],[/renegade|plank (to )?rows?/,'renegade'],[/mountain|climber/,'climber'],[/push[\s-]?ups?\b|press[\s-]?ups?\b/,'pushup'],[/twist/,'twist'],[/sit[\s-]?ups?\b|crunch/,'situp'],[/bridge|hip[\s-]thrust/,'bridge'],[/(floor|chest|bench)[\s-]press/,'floorpress'],[/(single|one|1)[\s-]?leg(ged)?|\bsldl\b/,'sldl'],[/(side|lateral|cossack)[\s-](lunge|squat)|cossack/,'sidelunge'],[/lunge|split[\s-]squat|step[\s-]?(up|back)/,'lunge'],[/jump(ing)?[\s-]squat|squat[\s-]jump/,'jumpsquat'],[/thruster|squat.*press/,'thruster'],[/push[\s-]press|jerk/,'pushpress'],[/snatch/,'snatch'],[/high[\s-]?pull|upright[\s-]row/,'highpull'],[/clean/,'clean'],[/swing/,'swing'],[/good[\s-]?morning/,'goodmorning'],[/dead[\s-]?lift|\brdl\b|hinge/,'deadlift'],[/squat/,'squat'],[/calf|calves|heel raise/,'calfraise'],[/halo/,'halo'],[/pull[\s-]?over/,'pullover'],[/tricep|skull|french/,'tricep'],[/curl/,'curl'],[/carry|farmer|march|suitcase/,'carry'],[/\brows?\b/,'row'],[/press/,'press'],[/plank/,'plank']];
+const artId=m=>{
+  if(m.k||m.front)return m.id;
+  const t=((m.one||'')+' '+(m.n||'')).toLowerCase();let a=D3.has(m.anim)?m.anim:(WORDS.find(([w])=>w.test(t))||[0,''])[1];
+  if(a=='snatch')return SOLO?'snatch1':a;
+  if(SOLO&&ONE.has(a)&&!/two|2|both|double/.test(t)&&(m.each||/(single|one|1)[\s-]?(arm|hand)|alternat|suitcase/.test(t)))a+='1';
+  return a};
+/* A move only the 3D body can show gets a stand-in until that has loaded */
+const art=m=>{const a=artId(m);return m.k||m.front?m:Object.hasOwn(LIB,a)?LIB[a]:SOLO&&D3.has(a)?{d3:1}:null};
 
 /* Figure */
 const rad=a=>a*Math.PI/180,mix=(a,b,f)=>a+(b-a)*f,ez=f=>f*f*(3-2*f);
@@ -321,7 +332,7 @@ function frontal(p){
   const arms=S.map((s,j)=>pl(C.n,12,s,joint(s,W[j],40,38,j?-1:1),W[j])).join(''),B=bell(x,y,A);
   return floor+pl(C.n,15,[138,156],[124,208],[116,258],[108,263])+pl(C.n,15,[162,156],[176,208],[184,258],[192,263])+pl(C.s,24,[139,160],[130,188])+pl(C.s,24,[161,160],[170,188])+(back?B+arms:'')+`<path d="M124 84H176L164 152H136Z" fill="${C.n}" stroke="${C.n}" stroke-width="14" stroke-linejoin="round"/>`+head(150,50)+(back?'':B+arms)}
 const draw=(m,p)=>m.front?frontal(p):side(m,p);
-const fig=(x,p=.45)=>{const m=art(x);return`<svg data-a="${esc(x.k||x.front?x.id:x.anim)}" viewBox="${m.push?'20 60 260 220':m.over||m.tall?'10 -48 280 328':'10 22 260 256'}" role="img" aria-label="${esc(x.one||x.n)} demonstration">${draw(m,p)}</svg>`};
+const fig=(x,p=.45)=>{const m=art(x);if(m.d3)return`<svg data-a="${esc(artId(x))}" viewBox="-50 -12 100 74" role="img" aria-label="${esc(x.one||x.n)}">${bell(0,0,0)}</svg>`;return`<svg data-a="${esc(artId(x))}" viewBox="${m.push?'20 60 260 220':m.over||m.tall?'10 -48 280 328':'10 22 260 256'}" role="img" aria-label="${esc(x.one||x.n)} demonstration">${draw(m,p)}</svg>`};
 /* 3D body (self-hosted copy). The flat figures above stand in until it has loaded, or if the phone can't show it */
 let b3=false,b3t=null;
 const b3on=()=>b3t??=(async()=>{if(!SOLO)return;if(!window.Body3D){await new Promise((ok,no)=>{const s=document.createElement('script');s.src='body/body.js';s.onload=ok;s.onerror=no;document.head.append(s)});window.Body3D=Body3D}
@@ -342,7 +353,7 @@ function turn3(c,x){let on=false,px=0,py=0,mode=0,lt=0;x.v=0;
 /* If a phone can't keep up, draw a little less finely */
 let fine=1,avg=.016,seen3=0;const pace=dt=>{avg=avg*.92+dt*.08;if(++seen3>40&&avg>.023&&fine>.55){fine*=.82;seen3=0;avg=.016}};
 /* Swap the list's flat pictures for the 3D ones */
-function up3(){if(!b3)return;for(const s of document.querySelectorAll('.list svg[data-a]')){const id=s.dataset.a;if(!Body3D.has(id))continue;const c=document.createElement('canvas');c.className='c3';c.setAttribute('role','img');c.setAttribute('aria-label',s.getAttribute('aria-label'));c.width=c.height=200;if(Body3D.draw(c.getContext('2d'),id,id=='halo'?.12:id=='pushup'?.15:.46,{bell:sun()}))s.replaceWith(c);else return b3bad()}}
+function up3(){if(!b3)return;for(const s of document.querySelectorAll('.list svg[data-a]')){const id=s.dataset.a;if(!Body3D.has(id))continue;const c=document.createElement('canvas');c.className='c3';c.setAttribute('role','img');c.setAttribute('aria-label',s.getAttribute('aria-label'));c.width=c.height=200;if(Body3D.draw(c.getContext('2d'),id,({halo:.12,pushup:.15,climber:0,carry:.25,jumpsquat:.35,twist:0})[id]??.5,{bell:sun()}))s.replaceWith(c);else return b3bad()}}
 const key3=id=>{const m=Body3D.move(id),n=l=>{const t=Body3D.names(l).join(', ');return t[0].toUpperCase()+t.slice(1)};return`<p class="key"><i style="background:#db1c17"></i><span><b>Working hardest:</b> ${n(m.hot)}</span></p><p class="key"><i style="background:#f2995c"></i><span><b>Helping:</b> ${n(m.warm)}</span></p>`};
 /* Flipbook clips: one picture holding every frame, 6 across */
 const okId=i=>/^[\w-]{8,80}$/.test(i||''),flat=(q,i)=>{const h=Math.ceil(q.n/6),x=i%6,y=i/6|0;return`${x*20}% ${h>1?y*100/(h-1):0}%`};
@@ -360,11 +371,12 @@ function viewer(box,m){
     const K=!A?'clip':!can?'anim':kind;vid=null;const ky=box.children[1];ky.hidden=true;
     a.setAttribute('aria-pressed',K=='anim');c.setAttribute('aria-pressed',K=='clip');
     if(!A&&!can){st.innerHTML='<p style="padding:50px 20px;text-align:center">No clip or animation for this move yet.</p>';return}
-    if(K=='anim'&&SOLO){const id=m.k||m.front?m.id:m.anim;
+    if(K=='anim'&&SOLO){const id=artId(m);
       if(b3&&Body3D.has(id)){st.innerHTML='<canvas class="c3" role="img"></canvas><span class="turn">Drag to turn</span>';const c=st.firstChild,x={box,el:c,c3:id,d:Body3D.move(id).d,t:0,yaw:Body3D.move(id).yaw,dirty:1,again:show};c.setAttribute('aria-label',(m.one||m.n)+', 3D demonstration');
         turn3(c,x);
         anims.add(x);ky.innerHTML=key3(id);ky.hidden=false;lab();return}
       b3on()}
+    if(K=='anim'&&A.d3){st.innerHTML='<p style="padding:60px 16px">Loading the 3D body</p>';anims.add({box,el:st.firstChild,wait:1,again:show});lab();return}
     if(K=='anim'){st.innerHTML=fig(m,A.front?.1:0);anims.add({box,el:st.firstChild,m:A,t:0,again:show});lab();return}
     if(flip){st.innerHTML=book(m.clip);anims.add({box,el:st.firstChild,q:m.clip,t:0});lab();return}
     st.innerHTML='<p style="padding:60px 16px">Loading the clip</p>';lab();
@@ -376,7 +388,7 @@ function viewer(box,m){
   box.onclick=e=>{const k=e.target.dataset?.k;if(!k)return;if(k=='slow'){slow=!slow;lab()}else if(k=='play'){run=!run;lab()}else if(k!=kind){kind=k;put('kind',k);show()}};
   show()}
 const tickA=t=>{const dt=Math.min(.1,(t-last)/1000);last=t;
-  for(const x of anims){if(!x.el.isConnected){anims.delete(x);continue}if(!x.el.getClientRects().length)continue;if(x.c3){pace(dt);if(size3(x.el))x.dirty=1;if(!x.hold&&Math.abs(x.v)>3){x.yaw+=x.v*dt;x.v*=Math.exp(-3.6*dt);x.dirty=1}if(run)x.t=(x.t+dt*(slow?.45:1)/x.d)%1;if(run||x.dirty){x.dirty=0;if(!Body3D.draw(x.el.getContext('2d'),x.c3,x.t,{yaw:x.yaw,bell:sun()})){b3bad();break}}continue}if(!run)continue;x.t=(x.t+dt*(slow?.45:1)/(x.q?x.q.n/x.q.fps:x.m.d))%1;if(x.q)x.el.style.backgroundPosition=flat(x.q,Math.floor(x.t*x.q.n));else x.el.innerHTML=draw(x.m,x.t)}
+  for(const x of anims){if(!x.el.isConnected){anims.delete(x);continue}if(x.wait||!x.el.getClientRects().length)continue;if(x.c3){pace(dt);if(size3(x.el))x.dirty=1;if(!x.hold&&Math.abs(x.v)>3){x.yaw+=x.v*dt;x.v*=Math.exp(-3.6*dt);x.dirty=1}if(run)x.t=(x.t+dt*(slow?.45:1)/x.d)%1;if(run||x.dirty){x.dirty=0;if(!Body3D.draw(x.el.getContext('2d'),x.c3,x.t,{yaw:x.yaw,bell:sun()})){b3bad();break}}continue}if(!run)continue;x.t=(x.t+dt*(slow?.45:1)/(x.q?x.q.n/x.q.fps:x.m.d))%1;if(x.q)x.el.style.backgroundPosition=flat(x.q,Math.floor(x.t*x.q.n));else x.el.innerHTML=draw(x.m,x.t)}
   requestAnimationFrame(tickA)};requestAnimationFrame(tickA);
 
 /* Workouts */
@@ -416,7 +428,7 @@ $('mode').onclick=e=>{if(e.target.dataset.v){cfg.mode=e.target.dataset.v;setup()
 $('steps').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.s,d=+b.dataset.d,[,lo,hi,st]=STEP[k],v=Math.max(lo,Math.min(hi,cfg[k]+d*(k=='mins'&&cfg.mins+d>=5?5:st)));if(k=='kg')kg=v;cfg[k]=v;setup();$('steps').querySelector(`[data-s=${k}][data-d="${d}"]`).focus()};
 
 /* Updates. RELEASING: raise BUILD here, publish the page, then set the database document app/version to {build, notes}. */
-const BUILD=15,tried=get('upTo',0);let fresh=null;
+const BUILD=16,tried=get('upTo',0);let fresh=null;
 $('ver').textContent=BUILD;
 const upSay=(m,b)=>{$('upMsg').textContent=m;if(b)$('up').textContent=b};
 function seen(x){fresh=x&&+x.build>BUILD?x:null;$('dot').hidden=!fresh;if(fresh){upSay(tried>BUILD?$('upMsg').textContent:`Version ${fresh.build} is ready.${typeof fresh.notes=='string'?' '+fresh.notes:''}`,'Update now');$('cog').setAttribute('aria-label','Settings, update ready')}}
@@ -653,7 +665,7 @@ Rules:
 - over: true if the weight goes above the head or behind it. For those, "easy" should say to use no bell or something light until it's controlled.
 - at and to: start and end in seconds of 1 to 3 clean reps, 2 to 7 seconds long, ending in about the position it started in so it loops. Use the time stamps.
 - crop: left, top, right, bottom of the area showing the person, as fractions of one whole frame, leaving out the phone's status bar, app buttons and profile pictures but keeping the whole body and bell in view for every move.
-- anim: the matching animation, or "" if none truly shows this movement. Choices: row, clean, swing, squat (goblet), curl, tricep (overhead extension), pullover (standing), halo, pushup, deadlift, press (overhead), pushpress, thruster, snatch, highpull, plank. Single-arm versions may use the same one. Lunges, get-ups, windmills, twists and sit-ups have none.`;
+- anim: the matching animation, or "" if none shows this movement. Two-handed: row, clean, swing, squat (goblet), curl, tricep (overhead extension), pullover (standing), halo, deadlift, press (overhead), pushpress, thruster, highpull, goodmorning. One-handed: row1, clean1, swing1, press1, pushpress1, thruster1, snatch1, highpull1, deadlift1 (suitcase), windmill, carry, floorpress. Legs: lunge (forward, reverse or split squat), sidelunge, sldl (single-leg deadlift), jumpsquat, calfraise. Floor: pushup, plank, climber (mountain climber), renegade (plank row), situp, twist (Russian twist), bridge. For a combination such as clean and press, use the part that stands out most.`;
 
 async function read(file,note){
   ctl?.abort();const my=ctl=new AbortController,gone=()=>my.signal.aborted;
@@ -703,7 +715,7 @@ function clean(j,d){
   const moves=j.moves.slice(0,20).map(m=>{if(!m||!str(m.n,60))return null;
     let r=num(m.r,0,500,0),s=num(m.s,0,900,0);if(!r&&!s)r=5;
     let at=Math.max(0,Math.min(d-1,+m.at||0)),to=+m.to||0;if(!(to>at+.8))to=at+4;to=Math.min(d,to,at+8);
-    const a=str(m.anim,20);return{n:str(m.n,60),one:str(m.one,80),r,lr:r?Math.max(1,num(m.lr,1,r,r)):0,s,each:m.each===true,w:str(m.w,80),how:list(m.how,5),bad:list(m.bad,3),easy:str(m.easy,300),over:m.over===true?1:0,anim:Object.hasOwn(LIB,a)?a:'',at,to}}).filter(Boolean);
+    const a=str(m.anim,20);return{n:str(m.n,60),one:str(m.one,80),r,lr:r?Math.max(1,num(m.lr,1,r,r)):0,s,each:m.each===true,w:str(m.w,80),how:list(m.how,5),bad:list(m.bad,3),easy:str(m.easy,300),over:m.over===true?1:0,anim:D3.has(a)?a:'',at,to}}).filter(Boolean);
   if(!moves.length)return null;
   let c=Array.isArray(j.crop)?j.crop.map(Number):[];if(c.length!=4||c.some(x=>!(x>=0&&x<=1))||c[2]-c[0]<.25||c[3]-c[1]<.25)c=[0,0,1,1];
   return{title:str(j.title,60)||'New workout',by:str(j.by,40),mode:j.mode=='amrap'?'amrap':'rounds',rounds:num(j.rounds,1,20,3),rest:num(j.rest,0,300,90),mins:num(j.mins,1,60,20)||20,gap:num(j.gap,0,120,0),kg:num(j.kg,0,100,0),crop:c,moves,ask:list(j.ask,5)}}
@@ -729,7 +741,7 @@ function review(msg=''){
   if($('rF'))$('rF').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{await load(f);review()}catch{dropVid();review('That recording wouldn\'t open. You can still save without clips.')}};
   for(const b of I.querySelectorAll('[data-q]'))b.onclick=()=>{const k=b.dataset.q,d=+b.dataset.d,[,lo,hi,st]=STEP[k];D[k]=Math.max(lo,Math.min(hi,D[k]+d*st));keepDraft();review()};
   for(const el of I.querySelectorAll('.mv')){const i=+el.dataset.i,m=D.moves[i];
-    el.oninput=e=>{const f=e.target.dataset.f;if(f=='n')m.n=e.target.value;else if(f){const q=num(e.target.value.replace(/\D/g,''),0,f=='r'?500:900,0);if(f=='r'){m.lr=m.r&&m.lr==m.r||!m.lr?q:Math.min(m.lr,q);m.r=q}else m.s=q}keepDraft()};
+    el.oninput=e=>{const f=e.target.dataset.f;if(f=='n'){m.n=e.target.value;if(m.anim){m.anim='';m.one=''}}else if(f){const q=num(e.target.value.replace(/\D/g,''),0,f=='r'?500:900,0);if(f=='r'){m.lr=m.r&&m.lr==m.r||!m.lr?q:Math.min(m.lr,q);m.r=q}else m.s=q}keepDraft()};
     el.onclick=e=>{const c=e.target.dataset.c;if(!c)return;if(c=='each')m.each=!m.each;else if(c=='up')D.moves.splice(i-1,2,m,D.moves[i-1]);else D.moves.splice(i,1);keepDraft();review()}}
   $('rS').onclick=store;
   if(old)$('rX').onclick=async e=>{const b=e.target;if(b.textContent!='Tap again to delete for good'){b.textContent='Tap again to delete for good';return}

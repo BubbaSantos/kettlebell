@@ -22,34 +22,36 @@ function ik(A, T, l1, l2, pole) {
 function solve(p, m) {
   const M = {}, set = (n, R, pos) => M[n] = { R, p: pos }, F = rig.floor, H0 = [0, R0('thigh.L')[1], R0('thigh.L')[2]];
   let Hp, lean = p.lean, feet, G0;
+  const toes = d => 1.9 * Math.sin(d*D2R) + .99 * Math.cos(d*D2R) - .99; // ankle height that keeps the toes down when the heel lifts
+  const own = s => { const q = s > 0 ? 'L' : 'R', f = p['f' + q]; if (!f) return null; const h = p['p' + q] || 0, y = (p['y' + q] ?? 8) * s; return { at: [f[0], R0('foot.L')[1] + f[1] + Math.max(0, toes(h)), f[2]], R: mm(Ry(y), Rx(h)), pole: p['n' + q] || [Math.sin(y*D2R) + s * .08, 0, 1] }; };
   if (m.push) {
     const A = [0, F + 2.0, -7.6], dir = [0, Math.cos(lean*D2R), Math.sin(lean*D2R)]; Hp = add(A, mul(dir, 8.72));
-    feet = s => ({ at: [s * .75, A[1], A[2]], R: Rx(66), pole: [0, -.6, .8] });
+    feet = s => own(s) || { at: [s * (m.wide || .75), A[1], A[2]], R: Rx(66), pole: [0, -.6, .8] };
     G0 = [0, F + (m.nobell ? .45 : 2.85), m.gz];
   } else {
-    const w = m.stance || 2.15; Hp = [0, H0[1] - p.drop - .06, H0[2] + p.back];
-    feet = s => ({ at: [s * w, R0('foot.L')[1], 0], R: Ry(s * (m.toe ?? 20)), pole: [s * (m.toe ?? 20) / 60, 0, 1] });
+    const w = m.stance || 2.15; Hp = p.hip || [p.sx || 0, H0[1] - p.drop - .06, H0[2] + p.back];
+    feet = s => own(s) || { at: [s * w, R0('foot.L')[1], 0], R: Ry(s * (m.toe ?? 20)), pole: [s * (m.toe ?? 20) / 60, 0, 1] };
   }
-  const Rp = Rx(lean); set('root', Rp, add(Hp, ap(Rp, sub(R0('root'), H0))));
-  let prev = 'root', ang = lean;
-  for (const n of ['spine05', 'spine04', 'spine03', 'spine02', 'spine01']) { ang += (p.curl || 0) / 5; set(n, Rx(ang), add(M[prev].p, ap(M[prev].R, sub(R0(n), R0(prev))))); prev = n; }
-  const look = m.push ? .22 : .62, Sp = M.spine01;
-  set('neck', Rx(ang * (1 - look * .5)), add(Sp.p, ap(Sp.R, sub(R0('neck'), R0('spine01'))))); set('head', Rx(ang * (1 - look)), add(M.neck.p, ap(M.neck.R, sub(R0('head'), R0('neck')))));
+  const Rp = mm(Ry(p.hy || 0), mm(Rx(lean), Rz(p.roll || 0))); set('root', Rp, add(Hp, ap(Rp, sub(R0('root'), H0))));
+  let prev = 'root', i5 = 0;
+  for (const n of ['spine05', 'spine04', 'spine03', 'spine02', 'spine01']) { const k = ++i5 / 5; set(n, mm(Rp, mm(Ry((p.tw || 0) * k), mm(Rz((p.sb || 0) * k), Rx((p.curl || 0) * k)))), add(M[prev].p, ap(M[prev].R, sub(R0(n), R0(prev))))); prev = n; }
+  const look = p.look ?? (m.push ? .22 : .62), Sp = M.spine01, Up = mm(Ry((p.hy || 0) + (p.tw || 0) * .5 + (p.face || 0)), Rx(p.nod || 0));
+  set('neck', blend(Sp.R, Up, look * .5), add(Sp.p, ap(Sp.R, sub(R0('neck'), R0('spine01'))))); set('head', blend(Sp.R, Up, look), add(M.neck.p, ap(M.neck.R, sub(R0('head'), R0('neck')))));
   // shoulder blades rise as the arms go up
-  const up = m.push ? 0 : Math.max(0, Math.min(1, (p.a - 70) / 110)), sh = {};
+  const up = m.push || p.flat ? 0 : Math.max(0, Math.min(1, (p.a - 70) / 110)), sh = {}, one = m.one;
   for (const s of 'LR') {
     const g = s == 'L' ? 1 : -1, cl = 'clavicle.' + s, sd = 'shoulder.' + s, ua = 'upper.' + s;
-    const Rc = mm(Sp.R, mm(Rz(g * (up * 24 - 3)), Ry(-g * (p.prot ?? 10)))), cp = add(Sp.p, ap(Sp.R, sub(R0(cl), R0('spine01'))));
+    const Rc = mm(Sp.R, mm(Rz(g * ((one && s == 'R' ? 0 : up) * 24 - 3)), Ry(-g * (p.prot ?? 10)))), cp = add(Sp.p, ap(Sp.R, sub(R0(cl), R0('spine01'))));
     set(cl, Rc, cp); sh[s] = add(cp, ap(Rc, sub(R0(ua), R0(cl))));
   }
   const mid = mul(add(sh.L, sh.R), .5), sa = Math.sin(p.a*D2R), ca = Math.cos(p.a*D2R), reach = 5.62;
-  const C = p.at || G0 || add(mid, [0, -ca * p.l * reach, sa * p.l * reach]);          // middle of the handle
-  const bd = [0, -Math.cos(p.b*D2R), Math.sin(p.b*D2R)];                                // from the handle to the ball
+  const Yw = Ry(p.ay || 0), C = p.at || (one ? add(sh.L, [p.x ?? .1, -ca * p.l * 5.55, sa * p.l * 5.55]) : G0 || add(mid, ap(Yw, [0, -ca * p.l * reach, sa * p.l * reach])));          // middle of the handle
+  const bd = p.bv ? norm(p.bv) : ap(Yw, [0, -Math.cos(p.b*D2R), Math.sin(p.b*D2R)]), hx = one ? norm(p.th || [-1, 0, 0]) : ap(Yw, [-1, 0, 0]);                                // from the handle to the ball
   for (const s of 'LR') {
     const g = s == 'L' ? 1 : -1, ua = 'upper.' + s, f1 = 'fore1.' + s, f2 = 'fore2.' + s, hd = 'hand.' + s, sd = 'shoulder.' + s, gr = rig.grip[s];
-    const l1 = len(sub(R0(f1), R0(ua))), l2 = len(sub(R0(hd), R0(f1))), k1 = norm(mixv([-g, 0, 0], mul(bd, p.v ?? 1), p.g));
-    const gp = add(C, add([g * lerp(.44, .68, p.g), 0, 0], mul(bd, .62 * p.g)));
-    const pref = p.pole ? [g * p.pole[0], p.pole[1], p.pole[2]] : m.push ? [g * .55, .25, -1] : [g * (p.out ?? .35), -sa, -ca];
+    const l1 = len(sub(R0(f1), R0(ua))), l2 = len(sub(R0(hd), R0(f1))), free = one && s == 'R', k1 = one ? (free ? norm(p.ftH || [.5, 0, .85]) : hx) : norm(mixv(mul(hx, g), mul(bd, p.v ?? 1), p.g));
+    const fa = (p.fa ?? 4) * D2R, gp = free ? p.ft || add(sh.R, [-(p.fo ?? .9), -Math.cos(fa) * (p.fl ?? .93) * 5.5, Math.sin(fa) * (p.fl ?? .93) * 5.5]) : one ? C : add(C, add(mul(hx, -g * (m.apart || lerp(.44, .68, p.g))), mul(bd, .62 * p.g)));
+    const pref = free ? p.fp || [-.5, .1, -1] : p.pole ? [g * p.pole[0], p.pole[1], p.pole[2]] : m.push ? [g * .55, .25, -1] : ap(Yw, [g * (p.out ?? .35), -sa, -ca]);
     let W = gp, r, Rh, fd = norm(sub(gp, sh[s]));
     for (let i = 0; i < 5; i++) { Rh = align(gr.k, gr.f, k1, fd); W = sub(gp, ap(Rh, sub(gr.o, R0(hd)))); r = ik(sh[s], W, l1, l2, pref); fd = norm(sub(r.end, r.mid)); }
     const u0 = sub(R0(f1), R0(ua)), v0 = sub(R0(hd), R0(f1)), u1 = norm(sub(r.mid, sh[s])), side = mul(r.q, -1);
@@ -60,7 +62,7 @@ function solve(p, m) {
     const q = ik(hp, f.at, len(sub(R0(sn), R0(th))), len(sub(R0(ft), R0(sn))), f.pole);
     set(th, align(sub(R0(sn), R0(th)), [0, 0, 1], sub(q.mid, hp), q.q), hp); set(sn, align(sub(R0(ft), R0(sn)), [0, 0, 1], sub(q.end, q.mid), q.q), q.mid); set(ft, f.R, q.end);
   }
-  return { M, bell: { C, a: p.b } };
+  const ax = perp(hx, bd), ups = mul(bd, -1); return { M, bells: m.nobell ? [] : [{ C: m.apart ? add(C, mul(hx, -m.apart)) : C, K: [ax, ups, cross(ax, ups)] }, ...(m.two ? [{ C: p.ft, K: [ax, ups, cross(ax, ups)] }] : [])] };
 }
 
 const ez = f => f*f*(3 - 2*f);
@@ -71,7 +73,7 @@ function at(m, t) {
 }
 
 /* Moves */
-const st = { drop: 0, back: 0, lean: 0, curl: 0, a: 4, l: .98, b: 0, g: 0, v: 1 }, P = o => ({ ...st, ...o });
+const st = { drop: 0, back: 0, lean: 0, curl: 0, a: 4, l: .98, b: 0, g: 0, v: 1, sx: 0, tw: 0 }, P = o => ({ ...st, ...o });
 const rack = P({ a: 74, l: .46, g: 1, v: -1, out: .15 }), low = P({ drop: 2.1, back: -1.9, lean: 48, a: 0, l: .99, v: -1 }), hinge = { drop: 1.15, back: -2.2, lean: 58 };
 const top = P({ a: 177, l: .97, b: 180, g: 1, out: .1 }), behind = P({ a: 217, l: .5, b: 318, g: 1, out: .25 }), waist = P({ a: 24, l: .9, b: 180, g: 1 }), deep = P({ drop: 4.9, back: -1.8, lean: 30, curl: -6, a: 72, l: .46, g: 1, v: -1, out: .1 });
 const lock = P({ a: 176, l: .97, b: 180, g: 1, out: .1 }), hike = P({ drop: 1.35, back: -2.3, lean: 64, a: -33, l: .99, b: -40 }), B = (...k) => k;
@@ -97,15 +99,46 @@ const MV = {
   highpull: { yaw: 40, d: 2, hot: ['traps', 'sdelt', 'glutes'], warm: ['hams', 'biceps', 'forearms', 'upperback'], k: B([0, low], [.4, P({ a: 58, l: .36, b: 12, pole: [1, .55, .1] })], [.5, P({ a: 58, l: .36, b: 12, pole: [1, .55, .1] })], [1, low]) },
   plank: { yaw: 62, d: 3, push: 1, nobell: 1, gz: 4.5, hot: ['abs', 'obliques'], warm: ['fdelt', 'quads', 'glutes'], k: B([0, P({ lean: 74 })], [.5, P({ lean: 74.6 })], [1, P({ lean: 74 })]) }
 };
+/* One-arm moves: the left arm holds the bell, the right is free */
+const fwd = [-.25, 0, 1], Q = o => P({ x: .1, th: [-1, 0, 0], bv: [0, -1, 0], fa: 4, fl: .93, fo: .9, ...o });
+const rack1 = Q({ a: 92, l: .25, x: -.25, th: [-.72, .1, .7], bv: [.72, -.62, .12], pole: [.35, -1, .1] }), lock1 = Q({ a: 178, l: .99, x: 0, bv: [.25, -.62, -.72], pole: [.6, -.1, .6] }),
+  low1 = Q({ drop: 2.1, back: -1.9, lean: 48, a: 2, l: .98, x: -1.1, fa: 30, fl: .8 }), hike1 = Q({ drop: 1.35, back: -2.3, lean: 62, a: -32, l: .98, x: -1.6, bv: [0, -.78, -.62], fa: -25, fo: 1.2 }), float1 = Q({ lean: -3, a: 88, l: .97, x: -1.3, bv: [0, 0, 1], fa: -12, fo: 1.3 });
+const hangs = Q({ a: 2, l: .98, x: .55, th: fwd }), lie = { hip: [0, -7.25, -.6], lean: -90, look: .06, flat: 1, fL: [1.3, 0, 3.6], fR: [-1.3, 0, 3.6], nL: [.14, 1, .2], nR: [-.14, 1, .2] }, shut = (L, o) => P({ a: 90 - L, l: .46, g: 1, v: -1, b: -L, out: .15, ...o });
+const push1 = o => P({ lean: 66, a: 0, th: [-1, 0, 0], bv: [0, -1, 0], at: [1.9, -5.6, 3.9], ft: [-1.9, -5.6, 3.9], ftH: [1, 0, 0], pole: [.5, .5, -1], fp: [-.5, .2, -1], ...o });
+Object.assign(MV, {
+  row1: { one: 1, yaw: 118, hi: 7.6, d: 2.2, hot: ['lats', 'upperback', 'biceps'], warm: ['traps', 'rdelt', 'forearms', 'lowback', 'hams', 'obliques'], k: B([0, Q({ ...hinge, a: 4, l: .96, th: fwd, ft: [-2.0, -3.2, 1.2] })], [.4, Q({ ...hinge, a: -24, l: .5, x: .3, th: fwd, ft: [-2.0, -3.2, 1.2], tw: 8 })], [.55, Q({ ...hinge, a: -24, l: .5, x: .3, th: fwd, ft: [-2.0, -3.2, 1.2], tw: 8 })], [1, Q({ ...hinge, a: 4, l: .96, th: fwd, ft: [-2.0, -3.2, 1.2] })]) },
+  swing1: { ...MV.swing, one: 1, warm: ['lowback', 'quads', 'abs', 'obliques', 'forearms', 'lats'], k: B([0, hike1], [.42, float1], [.52, float1], [1, hike1]) },
+  clean1: { ...MV.clean, one: 1, k: B([0, hike1], [.28, Q({ drop: .1, lean: 2, a: 24, l: .74, x: -.4, th: [-.8, 0, .6], bv: [.1, -1, .2] })], [.45, rack1], [.62, rack1], [1, hike1]) },
+  press1: { ...MV.press, one: 1, warm: ['chest', 'traps', 'abs', 'obliques'], k: B([0, rack1], [.4, lock1], [.55, lock1], [1, rack1]) },
+  pushpress1: { ...MV.pushpress, one: 1, k: B([0, rack1], [.18, { ...rack1, drop: 1.2, back: -.5, lean: 6 }], [.42, lock1], [.56, lock1], [1, rack1]) },
+  thruster1: { ...MV.thruster, one: 1, k: B([0, rack1], [.3, { ...rack1, drop: 4.7, back: -1.8, lean: 26, fa: 75, fl: .9 }], [.58, lock1], [.7, lock1], [1, rack1]) },
+  snatch1: { ...MV.snatch, one: 1, yaw: 48, k: B([0, hike1], [.28, Q({ a: 70, l: .72, x: -.3, bv: [0, -.3, 1] })], [.46, lock1], [.62, lock1], [1, hike1]) },
+  highpull1: { ...MV.highpull, one: 1, k: B([0, hike1], [.4, Q({ a: 80, l: .42, x: .5, bv: [0, -.45, .9], pole: [1, .6, -.3] })], [.5, Q({ a: 80, l: .42, x: .5, bv: [0, -.45, .9], pole: [1, .6, -.3] })], [1, hike1]) },
+  deadlift1: { ...MV.deadlift, one: 1, warm: ['quads', 'traps', 'forearms', 'obliques'], stance: 1.3, toe: 8, k: B([0, { ...hangs, drop: 2.6, back: -2, lean: 44, x: .9 }], [.4, hangs], [.55, hangs], [1, { ...hangs, drop: 2.6, back: -2, lean: 44, x: .9 }]) },
+  lunge: { yaw: 62, d: 3, cz: -2.4, hot: ['quads', 'glutes'], warm: ['hams', 'adductors', 'calves', 'abs'], k: B([0, { ...rack, fL: [1.1, 0, 0], fR: [-1.1, 0, 0], pR: 0 }], [.42, { ...rack, drop: 3.9, back: -3.3, lean: 6, fL: [1.1, 0, 0], fR: [-1.1, 0, -7.4], pR: 58 }], [.55, { ...rack, drop: 3.9, back: -3.3, lean: 6, fL: [1.1, 0, 0], fR: [-1.1, 0, -7.4], pR: 58 }], [1, { ...rack, fL: [1.1, 0, 0], fR: [-1.1, 0, 0], pR: 0 }]) },
+  sidelunge: { yaw: 18, d: 3, w: 7.4, hot: ['quads', 'glutes', 'adductors'], warm: ['hams', 'abs'], k: B([0, { ...rack, drop: .8, fL: [4.6, 0, 0], fR: [-4.6, 0, 0], yL: 14, yR: 14 }], [.42, { ...rack, drop: 3.1, back: -1.6, lean: 26, sx: 2.9, fL: [4.6, 0, 0], fR: [-4.6, 0, 0], yL: 14, yR: 14 }], [.55, { ...rack, drop: 3.1, back: -1.6, lean: 26, sx: 2.9, fL: [4.6, 0, 0], fR: [-4.6, 0, 0], yL: 14, yR: 14 }], [1, { ...rack, drop: .8, fL: [4.6, 0, 0], fR: [-4.6, 0, 0], yL: 14, yR: 14 }]) },
+  sldl: { yaw: 112, d: 3.2, cz: -1.5, w: 8, hot: ['hams', 'glutes'], warm: ['lowback', 'abs', 'calves', 'forearms'], k: B([0, P({ a: 6, sx: .5, fL: [.9, 0, 0], fR: [-1, 0, -.6], pR: 25 })], [.45, P({ drop: .7, back: -1, lean: 76, a: 4, sx: .5, fL: [.9, 0, 0], fR: [-1, 6.2, -9], pR: 80, yR: 0, nR: [0, -1, .2] })], [.56, P({ drop: .7, back: -1, lean: 76, a: 4, sx: .5, fL: [.9, 0, 0], fR: [-1, 6.2, -9], pR: 80, yR: 0, nR: [0, -1, .2] })], [1, P({ a: 6, sx: .5, fL: [.9, 0, 0], fR: [-1, 0, -.6], pR: 25 })]) },
+  windmill: { one: 1, tall: 1, yaw: 12, d: 4.4, hot: ['obliques', 'sdelt'], warm: ['hams', 'glutes', 'abs', 'triceps'], k: B([0, { ...lock1, tw: 0, hy: 0, sx: 0, drop: .35, back: 0, ft: [-3.0, .4, .6], fL: [2.6, 0, 0], fR: [-2.6, 0, 0], yL: -18, yR: 40 }], [.45, { ...lock1, lean: 72, hy: -62, tw: 62, sx: 1.0, drop: 1.0, back: -.7, face: 40, look: .25, ft: [-3.1, -6.3, 1.6], fL: [2.6, 0, 0], fR: [-2.6, 0, 0], yL: -18, yR: 40 }], [.58, { ...lock1, lean: 72, hy: -62, tw: 62, sx: 1.0, drop: 1.0, back: -.7, face: 40, look: .25, ft: [-3.1, -6.3, 1.6], fL: [2.6, 0, 0], fR: [-2.6, 0, 0], yL: -18, yR: 40 }], [1, { ...lock1, tw: 0, hy: 0, sx: 0, drop: .35, back: 0, ft: [-3.0, .4, .6], fL: [2.6, 0, 0], fR: [-2.6, 0, 0], yL: -18, yR: 40 }]) },
+  situp: { yaw: 68, d: 3, hi: 2, w: 8.6, cz: -1, hot: ['abs'], warm: ['obliques', 'quads'], k: B([0, shut(-90, lie)], [.45, shut(-14, { ...lie, lean: -32, curl: 18, look: .5 })], [.55, shut(-14, { ...lie, lean: -32, curl: 18, look: .5 })], [1, shut(-90, lie)]) },
+  twist: { yaw: 32, d: 3, hi: 1.4, w: 7, cz: 1, hot: ['obliques', 'abs'], warm: ['fdelt', 'quads', 'lowback'], k: B(...[[0, 1], [.1, 1], [.45, -1], [.6, -1], [.95, 1], [1, 1]].map(([t, q]) => [t, P({ hip: [0, -7.25, -.8], lean: -36, curl: 14, tw: 42 * q, ay: 58 * q, a: 42, l: .66, b: 10, g: 1, v: -1, look: .5, fL: [.9, 1, 4.6], fR: [-.9, 1, 4.6], nL: [.12, 1, .2], nR: [-.12, 1, .2] })])) },
+  bridge: { yaw: 70, d: 2.8, hi: .5, w: 8.6, cz: -1, hot: ['glutes', 'hams'], warm: ['lowback', 'abs', 'quads'], k: B(...[[0, 0], [.4, 1], [.58, 1], [1, 0]].map(([t, q]) => { const L = -90 - 27 * q, y = -7.25 + 2.07 * q, z = -.9 - .5 * q; return [t, P({ ...lie, hip: [0, y, z], lean: L, at: [0, y + 1.75 - .2 * q, z - .9], b: 88 + 24 * q, pole: [1, -.1, -.2], fL: [1.4, 0, 3.4], fR: [-1.4, 0, 3.4] })]; })) },
+  floorpress: { one: 1, yaw: 58, d: 2.8, hi: 2.5, w: 8.6, cz: -1, hot: ['chest', 'triceps'], warm: ['fdelt', 'forearms', 'abs'], k: B(...[[0, 0], [.42, 1], [.56, 1], [1, 0]].map(([t, q]) => [t, Q({ ...lie, a: 180, l: .42 + .55 * q, x: 1.0 - .9 * q, bv: [.7 - .3 * q, -.55, -.45], pole: [1, -.5, .35], ft: [-5.2, -7.9, -3.6], ftH: [0, 0, -1] })])) },
+  goodmorning: { yaw: 118, d: 2.8, hot: ['hams', 'glutes', 'lowback'], warm: ['abs', 'upperback'], k: B([0, rack], [.45, shut(62, { drop: 1, back: -2.2, lean: 62 })], [.56, shut(62, { drop: 1, back: -2.2, lean: 62 })], [1, rack]) },
+  calfraise: { yaw: 128, d: 2.2, hot: ['calves'], warm: ['quads', 'abs', 'forearms'], k: B(...[[0, 0], [.4, 1], [.58, 1], [1, 0]].map(([t, q]) => [t, P({ drop: -.92 * q, a: 8, fL: [1.2, 0, 0], fR: [-1.2, 0, 0], pL: 36 * q, pR: 36 * q })])) },
+  jumpsquat: { yaw: 40, d: 2, tall: 0, hi: 11.5, hot: ['quads', 'glutes', 'calves'], warm: ['hams', 'abs'], k: B([0, { ...deep, fL: [2.2, 0, 0], fR: [-2.2, 0, 0], yL: 24, yR: 24, pL: 0, pR: 0 }], [.3, { ...rack, drop: -1, fL: [2, 0, 0], fR: [-2, 0, 0], yL: 24, yR: 24, pL: 38, pR: 38 }], [.45, { ...rack, drop: -2.4, fL: [2, 1.4, 0], fR: [-2, 1.4, 0], yL: 24, yR: 24, pL: 48, pR: 48 }], [.62, { ...rack, drop: -.5, fL: [2, 0, 0], fR: [-2, 0, 0], yL: 24, yR: 24, pL: 20, pR: 20 }], [1, { ...deep, fL: [2.2, 0, 0], fR: [-2.2, 0, 0], yL: 24, yR: 24, pL: 0, pR: 0 }]) },
+  carry: { one: 1, yaw: 40, d: 2.4, hot: ['forearms', 'obliques', 'traps'], warm: ['abs', 'glutes', 'quads', 'calves'], k: B(...[[0, 0, 0], [.25, 1, 0], [.5, 0, 0], [.75, 0, 1], [1, 0, 0]].map(([t, l, q]) => [t, { ...hangs, fL: [1, 2.6 * l, 2.4 * l], fR: [-1, 2.6 * q, 2.4 * q], pL: 18 * l, pR: 18 * q, fa: -14 + 30 * l, x: .75 }])) },
+  climber: { push: 1, nobell: 1, gz: 4.5, yaw: 60, d: 1.3, hot: ['abs', 'obliques'], warm: ['quads', 'fdelt', 'chest'], k: B(...[[0, 1, 0], [.5, 0, 1], [1, 1, 0]].map(([t, l, q]) => { const f = (x, v) => [x, .1 * v, -7.6 + 6.2 * v]; return [t, P({ lean: 72, fL: f(.8, l), fR: f(-.8, q), pL: 62, pR: 62, yL: 0, yR: 0, nL: [.15, -.5, 1], nR: [-.15, -.5, 1] })]; })) },
+  renegade: { push: 1, one: 1, two: 1, wide: 2, yaw: 62, d: 2.6, hot: ['lats', 'upperback', 'abs'], warm: ['obliques', 'biceps', 'triceps', 'chest'], k: B([0, push1({})], [.42, push1({ at: [2.1, -2.9, 2.2], tw: 8 })], [.55, push1({ at: [2.1, -2.9, 2.2], tw: 8 })], [1, push1({})]) }
+});
 const NAMES = { chest: 'chest', fdelt: 'front shoulders', sdelt: 'side shoulders', rdelt: 'rear shoulders', biceps: 'biceps', triceps: 'triceps', forearms: 'forearms', abs: 'abs', obliques: 'sides of the waist', lats: 'lats', traps: 'traps', lowback: 'lower back', glutes: 'glutes', quads: 'quads', hams: 'hamstrings', calves: 'calves', adductors: 'inner thighs', upperback: 'upper back' };
 
 /* Drawing */
 const VS = `#version 300 es
 precision highp float;layout(location=0)in vec4 p;layout(location=1)in vec4 n;layout(location=2)in vec2 uv;layout(location=3)in uvec4 bi;layout(location=4)in vec4 bw;
-uniform vec4 B[78];uniform mat4 VP;uniform float S;uniform bool sk;uniform vec4 O;out vec3 N,W;out vec2 U;
+uniform vec4 B[78];uniform mat4 VP;uniform float S;uniform bool sk;uniform vec3 O;uniform mat3 K;out vec3 N,W;out vec2 U;
 void main(){vec3 P=p.xyz*S;vec3 q=vec3(0),m=vec3(0);
 if(sk){for(int i=0;i<4;i++){int b=int(bi[i])*3;float w=bw[i];vec4 v=vec4(P,1);q+=w*vec3(dot(B[b],v),dot(B[b+1],v),dot(B[b+2],v));m+=w*vec3(dot(B[b].xyz,n.xyz),dot(B[b+1].xyz,n.xyz),dot(B[b+2].xyz,n.xyz));}}
-else{float c=cos(O.w),s=sin(O.w);mat3 R=mat3(1,0,0,0,c,-s,0,s,c);q=R*p.xyz+O.xyz;m=R*n.xyz;}
+else{q=K*p.xyz+O;m=K*n.xyz;}
 N=m;W=q;U=uv;gl_Position=VP*vec4(q,1);}`;
 const FS = `#version 300 es
 precision highp float;in vec3 N,W;in vec2 U;uniform sampler2D I,T;uniform float A[20];uniform vec3 eye,bellC,hot,warm;uniform int kind;uniform float pulse;out vec4 o;
@@ -128,7 +161,7 @@ let gl, cv, pr, u = {}, vaoB, vaoK, vaoS, nK, texI, texT, sI, sT;
 function prog() {
   const s = (t, x) => { const q = gl.createShader(t); gl.shaderSource(q, x); gl.compileShader(q); if (!gl.getShaderParameter(q, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(q)); return q; };
   pr = gl.createProgram(); gl.attachShader(pr, s(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, s(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(pr));
-  for (const n of ['B', 'VP', 'S', 'sk', 'O', 'I', 'T', 'A', 'eye', 'bellC', 'hot', 'warm', 'kind', 'pulse']) u[n] = gl.getUniformLocation(pr, n);
+  for (const n of ['B', 'VP', 'S', 'sk', 'O', 'K', 'I', 'T', 'A', 'eye', 'bellC', 'hot', 'warm', 'kind', 'pulse']) u[n] = gl.getUniformLocation(pr, n);
 }
 function bellMesh() { // ball, flat base and a bent handle; the handle's grip sits at the origin, the ball hangs below
   const v = [], ix = [], R = 1.08, cy = -1.95, push = (p, n) => (v.push(...p, 1, ...n, 0, 0, 0), v.length / 10 - 1);
@@ -165,17 +198,17 @@ function draw(ctx, id, t, o = {}) {
   const m = MV[id], cw = ctx.canvas.width, ch = ctx.canvas.height, ss = cw > 420 ? 1 : 2, W = Math.round(cw * ss), H = Math.round(ch * ss); if (!gl || !m || !cw) return false;
   if (ss == 1 ? cv.width != W || cv.height != H : cv.width < W || cv.height < H) { cv.width = W; cv.height = H; }
   const s = solve(at(m, t), m), mats = new Float32Array(312); rig.bones.forEach((b, i) => { const { R, p } = s.M[b], q = sub(p, ap(R, R0(b))); for (let r = 0; r < 3; r++) mats.set([R[0][r], R[1][r], R[2][r], q[r]], i*12 + r*4); });
-  const ya = ((o.yaw ?? m.yaw)) * D2R, pi = (o.pitch ?? m.pitch ?? 8) * D2R, lo = rig.floor - .4, hi = m.hi ?? (m.push ? 1.5 : m.tall ? 14.6 : 10), cy = (lo + hi) / 2, cz = m.push ? 0 : .2, fov = 24 * D2R, asp = W / H, hh = Math.max((hi - lo) / 2, (m.push ? 9.6 : 6.6) / asp), dist = hh / Math.tan(fov / 2) + 3;
+  const ya = ((o.yaw ?? m.yaw)) * D2R, pi = (o.pitch ?? m.pitch ?? 8) * D2R, lo = rig.floor - .4, hi = m.hi ?? (m.push ? 1.5 : m.tall ? 14.6 : 10), cy = (lo + hi) / 2, cz = m.cz ?? (m.push ? 0 : .2), fov = 24 * D2R, asp = W / H, hh = Math.max((hi - lo) / 2, (m.w ?? (m.push ? 9.6 : 6.6)) / asp), dist = hh / Math.tan(fov / 2) + 3;
   const T = [0, cy, cz], E = add(T, [dist * Math.sin(ya) * Math.cos(pi), dist * Math.sin(pi), dist * Math.cos(ya) * Math.cos(pi)]), z = norm(sub(E, T)), x = norm(cross([0, 1, 0], z)), y = cross(z, x), f = 1 / Math.tan(fov / 2), n = dist - 22, fa = dist + 22, A = (fa + n) / (n - fa), Bb = 2 * fa * n / (n - fa);
   const V = [[x[0], x[1], x[2], -dot(x, E)], [y[0], y[1], y[2], -dot(y, E)], [z[0], z[1], z[2], -dot(z, E)]], VP = new Float32Array(16); for (let c = 0; c < 4; c++) { VP[c*4] = V[0][c] * f / asp; VP[c*4+1] = V[1][c] * f; VP[c*4+2] = A * V[2][c] + (c == 3 ? Bb : 0); VP[c*4+3] = -V[2][c]; }
   gl.viewport(0, cv.height - H, W, H); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, cv.height - H, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.useProgram(pr); gl.enable(gl.DEPTH_TEST);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texT); gl.bindSampler(0, sI); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texT); gl.bindSampler(1, sT); gl.uniform1i(u.I, 0); gl.uniform1i(u.T, 1);
   const act = new Float32Array(20); rig.groups.forEach((g, i) => act[i] = m.hot.includes(g) ? 1 : m.warm.includes(g) ? .4 : 0);
   gl.uniformMatrix4fv(u.VP, false, VP); gl.uniform4fv(u.B, mats); gl.uniform1f(u.S, rig.s); gl.uniform3fv(u.eye, E); gl.uniform1fv(u.A, act); gl.uniform3fv(u.hot, [.86, .11, .09]); gl.uniform3fv(u.warm, [.95, .60, .36]); gl.uniform1f(u.pulse, 1);
-  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1i(u.sk, 0); gl.uniform1i(u.kind, 2); gl.uniform4f(u.O, 0, rig.floor - .02, m.push ? .5 : .2, 0); gl.bindVertexArray(vaoS); gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0); gl.depthMask(true); gl.disable(gl.BLEND);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1i(u.sk, 0); gl.uniform1i(u.kind, 2); gl.uniform3f(u.O, 0, rig.floor - .02, m.cz ?? (m.push ? .5 : .2)); gl.uniformMatrix3fv(u.K, false, [1, 0, 0, 0, 1, 0, 0, 0, 1]); gl.bindVertexArray(vaoS); gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0); gl.depthMask(true); gl.disable(gl.BLEND);
   gl.uniform1i(u.kind, 0); gl.uniform1i(u.sk, 1); gl.bindVertexArray(vaoB); gl.drawElements(gl.TRIANGLES, rig.i, gl.UNSIGNED_SHORT, 0);
-  if (!m.nobell) { gl.uniform1i(u.kind, 1); gl.uniform1i(u.sk, 0); gl.uniform3fv(u.bellC, rgb(o.bell || '#ffd91a')); gl.uniform4f(u.O, ...s.bell.C, s.bell.a * D2R); gl.bindVertexArray(vaoK); gl.drawElements(gl.TRIANGLES, nK, gl.UNSIGNED_SHORT, 0); }
+  for (const k of s.bells) { gl.uniform1i(u.kind, 1); gl.uniform1i(u.sk, 0); gl.uniform3fv(u.bellC, rgb(o.bell || '#ffd91a')); gl.uniform3fv(u.O, k.C); gl.uniformMatrix3fv(u.K, false, k.K.flat()); gl.bindVertexArray(vaoK); gl.drawElements(gl.TRIANGLES, nK, gl.UNSIGNED_SHORT, 0); }
   gl.bindVertexArray(null); gl.disable(gl.SCISSOR_TEST); ctx.globalCompositeOperation = 'copy'; ctx.imageSmoothingEnabled = ss != 1; ctx.drawImage(cv, 0, 0, W, H, 0, 0, cw, ch); return true;
 }
-return { load, draw, has: id => Object.hasOwn(MV, id), move: id => MV[id], names: l => l.map(g => NAMES[g]) };
+return { load, draw, has: id => Object.prototype.hasOwnProperty.call(MV, id), move: id => MV[id], names: l => l.map(g => NAMES[g]) };
 })();
