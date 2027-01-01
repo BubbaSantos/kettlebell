@@ -1,6 +1,6 @@
 // Newest copy when online, saved copy when offline.
 const CACHE = 'kettlebell';
-const FILES = ['./', 'manifest.json', 'icon-180.png', 'icon-192.png'];
+const FILES = ['./', 'manifest.json', 'icon-180.png', 'icon-192.png', 'body/body.js', 'body/body.bin', 'body/muscles.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

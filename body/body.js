@@ -1,0 +1,181 @@
+// 3D body: one skinned mesh drawn with WebGL2, posed by simple two-bone IK. No libraries.
+// Body shape derived from MakeHuman (CC0). Muscles are painted from their real origins and insertions.
+const Body3D = (() => {
+const D2R = Math.PI / 180, add = (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]], sub = (a, b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]],
+  mul = (a, s) => [a[0]*s, a[1]*s, a[2]*s], dot = (a, b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2], len = a => Math.hypot(a[0], a[1], a[2]),
+  norm = a => mul(a, 1 / (len(a) || 1)), cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]],
+  lerp = (a, b, t) => a + (b - a) * t, mixv = (a, b, t) => a.map((x, i) => lerp(x, b[i], t)), perp = (v, d) => norm(sub(v, mul(d, dot(v, d))));
+// 3x3 rotations as three column vectors
+const ap = (R, v) => add(add(mul(R[0], v[0]), mul(R[1], v[1])), mul(R[2], v[2])), mm = (A, B) => B.map(c => ap(A, c)), tr = R => [0, 1, 2].map(i => [R[0][i], R[1][i], R[2][i]]);
+const Rx = d => { const c = Math.cos(d*D2R), s = Math.sin(d*D2R); return [[1,0,0],[0,c,s],[0,-s,c]]; }, Ry = d => { const c = Math.cos(d*D2R), s = Math.sin(d*D2R); return [[c,0,-s],[0,1,0],[s,0,c]]; }, Rz = d => { const c = Math.cos(d*D2R), s = Math.sin(d*D2R); return [[c,s,0],[-s,c,0],[0,0,1]]; };
+const frame = (d, s) => { d = norm(d); s = perp(s, d); return [d, s, cross(d, s)]; };
+const align = (d0, s0, d1, s1) => mm(frame(d1, s1), tr(frame(d0, s0)));
+const blend = (A, B, t) => { const a = norm(mixv(A[0], B[0], t)), b = perp(mixv(A[1], B[1], t), a); return [a, b, cross(a, b)]; };
+
+let G, rig, bi, rest;
+const R0 = n => rest[n];
+function ik(A, T, l1, l2, pole) {
+  let d = sub(T, A), L = Math.min(len(d), (l1 + l2) * .9995); d = norm(d); const x = (l1*l1 - l2*l2 + L*L) / (2*L), h = Math.sqrt(Math.max(0, l1*l1 - x*x)), q = perp(pole, d);
+  return { mid: add(add(A, mul(d, x)), mul(q, h)), end: add(A, mul(d, L)), q };
+}
+/* p: drop, back, lean, a (arm angle), l (reach), b (bell angle), g (0 on the handle, 1 on its sides), v (which way up the bell is held) */
+function solve(p, m) {
+  const M = {}, set = (n, R, pos) => M[n] = { R, p: pos }, F = rig.floor, H0 = [0, R0('thigh.L')[1], R0('thigh.L')[2]];
+  let Hp, lean = p.lean, feet, G0;
+  if (m.push) {
+    const A = [0, F + 2.0, -7.6], dir = [0, Math.cos(lean*D2R), Math.sin(lean*D2R)]; Hp = add(A, mul(dir, 8.72));
+    feet = s => ({ at: [s * .75, A[1], A[2]], R: Rx(66), pole: [0, -.6, .8] });
+    G0 = [0, F + (m.nobell ? .45 : 2.85), m.gz];
+  } else {
+    const w = m.stance || 2.15; Hp = [0, H0[1] - p.drop - .06, H0[2] + p.back];
+    feet = s => ({ at: [s * w, R0('foot.L')[1], 0], R: Ry(s * (m.toe ?? 20)), pole: [s * (m.toe ?? 20) / 60, 0, 1] });
+  }
+  const Rp = Rx(lean); set('root', Rp, add(Hp, ap(Rp, sub(R0('root'), H0))));
+  let prev = 'root', ang = lean;
+  for (const n of ['spine05', 'spine04', 'spine03', 'spine02', 'spine01']) { ang += (p.curl || 0) / 5; set(n, Rx(ang), add(M[prev].p, ap(M[prev].R, sub(R0(n), R0(prev))))); prev = n; }
+  const look = m.push ? .22 : .62, Sp = M.spine01;
+  set('neck', Rx(ang * (1 - look * .5)), add(Sp.p, ap(Sp.R, sub(R0('neck'), R0('spine01'))))); set('head', Rx(ang * (1 - look)), add(M.neck.p, ap(M.neck.R, sub(R0('head'), R0('neck')))));
+  // shoulder blades rise as the arms go up
+  const up = m.push ? 0 : Math.max(0, Math.min(1, (p.a - 70) / 110)), sh = {};
+  for (const s of 'LR') {
+    const g = s == 'L' ? 1 : -1, cl = 'clavicle.' + s, sd = 'shoulder.' + s, ua = 'upper.' + s;
+    const Rc = mm(Sp.R, mm(Rz(g * (up * 24 - 3)), Ry(-g * (p.prot ?? 10)))), cp = add(Sp.p, ap(Sp.R, sub(R0(cl), R0('spine01'))));
+    set(cl, Rc, cp); sh[s] = add(cp, ap(Rc, sub(R0(ua), R0(cl))));
+  }
+  const mid = mul(add(sh.L, sh.R), .5), sa = Math.sin(p.a*D2R), ca = Math.cos(p.a*D2R), reach = 5.62;
+  const C = p.at || G0 || add(mid, [0, -ca * p.l * reach, sa * p.l * reach]);          // middle of the handle
+  const bd = [0, -Math.cos(p.b*D2R), Math.sin(p.b*D2R)];                                // from the handle to the ball
+  for (const s of 'LR') {
+    const g = s == 'L' ? 1 : -1, ua = 'upper.' + s, f1 = 'fore1.' + s, f2 = 'fore2.' + s, hd = 'hand.' + s, sd = 'shoulder.' + s, gr = rig.grip[s];
+    const l1 = len(sub(R0(f1), R0(ua))), l2 = len(sub(R0(hd), R0(f1))), k1 = norm(mixv([-g, 0, 0], mul(bd, p.v ?? 1), p.g));
+    const gp = add(C, add([g * lerp(.44, .68, p.g), 0, 0], mul(bd, .62 * p.g)));
+    const pref = p.pole ? [g * p.pole[0], p.pole[1], p.pole[2]] : m.push ? [g * .55, .25, -1] : [g * (p.out ?? .35), -sa, -ca];
+    let W = gp, r, Rh, fd = norm(sub(gp, sh[s]));
+    for (let i = 0; i < 5; i++) { Rh = align(gr.k, gr.f, k1, fd); W = sub(gp, ap(Rh, sub(gr.o, R0(hd)))); r = ik(sh[s], W, l1, l2, pref); fd = norm(sub(r.end, r.mid)); }
+    const u0 = sub(R0(f1), R0(ua)), v0 = sub(R0(hd), R0(f1)), u1 = norm(sub(r.mid, sh[s])), side = mul(r.q, -1);
+    const Ru = align(u0, v0, u1, side), Rf = align(v0, mul(u0, -1), fd, side), Rc = M['clavicle.' + s].R;
+    const Rs = blend(Rc, Ru, .42); set(sd, Rs, sub(sh[s], ap(Rs, sub(R0(ua), R0(sd))))); set(ua, Ru, sh[s]); set(f1, blend(Rf, Rh, .12), r.mid);
+    const Rt = blend(Rf, Rh, .55); set(f2, Rt, sub(r.end, ap(Rt, sub(R0(hd), R0(f2))))); set(hd, Rh, r.end);
+    const th = 'thigh.' + s, sn = 'shin.' + s, ft = 'foot.' + s, f = feet(g), hp = add(M.root.p, ap(Rp, sub(R0(th), R0('root'))));
+    const q = ik(hp, f.at, len(sub(R0(sn), R0(th))), len(sub(R0(ft), R0(sn))), f.pole);
+    set(th, align(sub(R0(sn), R0(th)), [0, 0, 1], sub(q.mid, hp), q.q), hp); set(sn, align(sub(R0(ft), R0(sn)), [0, 0, 1], sub(q.end, q.mid), q.q), q.mid); set(ft, f.R, q.end);
+  }
+  return { M, bell: { C, a: p.b } };
+}
+
+const ez = f => f*f*(3 - 2*f);
+function at(m, t) {
+  if (m.path) return m.path(t);
+  let i = m.k.findIndex(k => k[0] > t); if (i < 1) i = m.k.length - 1; const [a, A] = m.k[i-1], [b, B] = m.k[i], f = ez(Math.min(1, (t - a) / (b - a || 1))), o = {};
+  for (const q of new Set([...Object.keys(A), ...Object.keys(B)])) { const x = A[q] ?? B[q], y = B[q] ?? A[q]; o[q] = Array.isArray(x) ? mixv(x, y, f) : lerp(x, y, f); } return o;
+}
+
+/* Moves */
+const st = { drop: 0, back: 0, lean: 0, curl: 0, a: 4, l: .98, b: 0, g: 0, v: 1 }, P = o => ({ ...st, ...o });
+const rack = P({ a: 74, l: .46, g: 1, v: -1, out: .15 }), low = P({ drop: 2.1, back: -1.9, lean: 48, a: 0, l: .99, v: -1 }), hinge = { drop: 1.15, back: -2.2, lean: 58 };
+const top = P({ a: 177, l: .97, b: 180, g: 1, out: .1 }), behind = P({ a: 217, l: .5, b: 318, g: 1, out: .25 }), waist = P({ a: 24, l: .9, b: 180, g: 1 }), deep = P({ drop: 4.9, back: -1.8, lean: 30, curl: -6, a: 72, l: .46, g: 1, v: -1, out: .1 });
+const lock = P({ a: 176, l: .97, b: 180, g: 1, out: .1 }), hike = P({ drop: 1.35, back: -2.3, lean: 64, a: -33, l: .99, b: -40 }), B = (...k) => k;
+const MV = {
+  row: { yaw: 122, hi: 7.6, d: 2.2, hot: ['lats', 'upperback', 'biceps'], warm: ['traps', 'rdelt', 'forearms', 'lowback', 'hams'], k: B([0, P({ ...hinge, a: 2, l: .97 })], [.4, P({ ...hinge, a: -12, l: .46, out: .45 })], [.55, P({ ...hinge, a: -12, l: .46, out: .45 })], [1, P({ ...hinge, a: 2, l: .97 })]) },
+  clean: { yaw: 52, d: 2.4, hot: ['glutes', 'hams', 'quads'], warm: ['traps', 'lowback', 'biceps', 'forearms'], k: B([0, low], [.26, P({ drop: .3, back: -.4, lean: 12, a: 16, l: .93, b: 8, v: -1, g: .15 })], [.45, rack], [.6, rack], [1, low]) },
+  swing: { yaw: 128, d: 1.7, hot: ['glutes', 'hams'], warm: ['lowback', 'quads', 'abs', 'forearms', 'lats'], k: B([0, hike], [.42, P({ lean: -3, a: 88, l: .97, b: 88 })], [.52, P({ lean: -3, a: 88, l: .97, b: 86 })], [1, hike]) },
+  squat: { yaw: 38, d: 2.8, toe: 28, stance: 2.3, hot: ['quads', 'glutes'], warm: ['adductors', 'abs', 'lowback', 'hams'], k: B([0, rack], [.42, deep], [.55, deep], [.95, rack], [1, rack]) },
+  curl: { yaw: 34, d: 2.6, hot: ['biceps'], warm: ['forearms', 'fdelt', 'abs'], k: B([0, waist], [.42, P({ a: 62, l: .56, b: 182, g: 1 })], [.52, P({ a: 62, l: .56, b: 182, g: 1 })], [1, waist]) },
+  tricep: { yaw: 58, d: 3, tall: 1, hot: ['triceps'], warm: ['sdelt', 'rdelt', 'abs', 'forearms'], k: B([0, top], [.45, behind], [.55, behind], [1, top]) },
+  pullover: { yaw: 62, d: 3.4, tall: 1, hot: ['lats', 'triceps'], warm: ['chest', 'fdelt', 'abs', 'forearms'], k: B([0, waist], [.25, P({ a: 112, l: .78, b: 182, g: 1 })], [.45, behind], [.55, behind], [.75, P({ a: 112, l: .78, b: 182, g: 1 })], [1, waist]) },
+  halo: { yaw: 28, d: 5.6, tall: 1, hot: ['sdelt', 'fdelt', 'triceps'], warm: ['traps', 'abs', 'obliques', 'forearms', 'upperback'], path: t => {
+      const back = t >= .5, q = (t * 2) % 1, K = [[0, 0, 2.5, 3.0], [.2, -1.9, 6.3, 2.2], [.35, -2.0, 7.9, .2], [.5, 0, 8.2, -1.75], [.65, 2.0, 7.9, .2], [.8, 1.9, 6.3, 2.2], [1, 0, 2.5, 3.0]];
+      let i = K.findIndex(k => k[0] > q); if (i < 1) i = 6; const c = j => K[Math.max(0, Math.min(6, j))], f = (q - c(i-1)[0]) / (c(i)[0] - c(i-1)[0]);
+      const v = [1, 2, 3].map(n => { const a = c(i-2)[n], b = c(i-1)[n], d = c(i)[n], e = c(i+1)[n]; return .5*(2*b + (d-a)*f + (2*a-5*b+4*d-e)*f*f + (3*b-a-3*d+e)*f*f*f); }); if (back) v[0] *= -1;
+      const h = Math.max(0, Math.min(1, (v[1] - 3) / 4.5)); return P({ a: 70 + h * 100, b: 180, g: 1, at: v, pole: [.9, lerp(-.9, .35, h), .5] }); } },
+  pushup: { yaw: 52, pitch: 1, d: 2.4, push: 1, gz: 3.95, hot: ['chest', 'triceps'], warm: ['fdelt', 'abs', 'quads'], k: B([0, P({ lean: 62.5 })], [.42, P({ lean: 80 })], [.52, P({ lean: 80 })], [1, P({ lean: 62.5 })]) },
+  deadlift: { yaw: 128, d: 2.6, hot: ['glutes', 'hams', 'lowback'], warm: ['quads', 'traps', 'forearms', 'lats'], k: B([0, low], [.4, P({ a: 12, l: .97 })], [.55, P({ a: 12, l: .97 })], [1, low]) },
+  press: { yaw: 30, d: 2.8, tall: 1, hot: ['fdelt', 'sdelt', 'triceps'], warm: ['chest', 'traps', 'abs'], k: B([0, P({ ...rack, b: 180, v: 1 })], [.4, lock], [.55, lock], [1, P({ ...rack, b: 180, v: 1 })]) },
+  pushpress: { yaw: 30, d: 2.4, tall: 1, hot: ['fdelt', 'sdelt', 'triceps'], warm: ['quads', 'glutes', 'traps', 'abs'], k: B([0, P({ ...rack, b: 180, v: 1 })], [.18, P({ ...rack, b: 180, v: 1, drop: 1.2, back: -.5, lean: 6 })], [.42, lock], [.56, lock], [1, P({ ...rack, b: 180, v: 1 })]) },
+  thruster: { yaw: 34, d: 3.2, tall: 1, toe: 28, stance: 2.3, hot: ['quads', 'glutes', 'fdelt', 'sdelt'], warm: ['triceps', 'abs', 'adductors'], k: B([0, P({ ...rack, b: 180, v: 1 })], [.3, P({ ...deep, b: 180, v: 1 })], [.58, lock], [.7, lock], [1, P({ ...rack, b: 180, v: 1 })]) },
+  snatch: { yaw: 60, d: 2.4, tall: 1, hot: ['glutes', 'hams', 'sdelt'], warm: ['traps', 'lowback', 'triceps', 'forearms'], k: B([0, hike], [.3, P({ a: 85, l: .85, b: 100 })], [.48, P({ a: 176, l: .98, b: 215 })], [.62, P({ a: 176, l: .98, b: 215 })], [1, hike]) },
+  highpull: { yaw: 40, d: 2, hot: ['traps', 'sdelt', 'glutes'], warm: ['hams', 'biceps', 'forearms', 'upperback'], k: B([0, low], [.4, P({ a: 58, l: .36, b: 12, pole: [1, .55, .1] })], [.5, P({ a: 58, l: .36, b: 12, pole: [1, .55, .1] })], [1, low]) },
+  plank: { yaw: 62, d: 3, push: 1, nobell: 1, gz: 4.5, hot: ['abs', 'obliques'], warm: ['fdelt', 'quads', 'glutes'], k: B([0, P({ lean: 74 })], [.5, P({ lean: 74.6 })], [1, P({ lean: 74 })]) }
+};
+const NAMES = { chest: 'chest', fdelt: 'front shoulders', sdelt: 'side shoulders', rdelt: 'rear shoulders', biceps: 'biceps', triceps: 'triceps', forearms: 'forearms', abs: 'abs', obliques: 'sides of the waist', lats: 'lats', traps: 'traps', lowback: 'lower back', glutes: 'glutes', quads: 'quads', hams: 'hamstrings', calves: 'calves', adductors: 'inner thighs', upperback: 'upper back' };
+
+/* Drawing */
+const VS = `#version 300 es
+precision highp float;layout(location=0)in vec4 p;layout(location=1)in vec4 n;layout(location=2)in vec2 uv;layout(location=3)in uvec4 bi;layout(location=4)in vec4 bw;
+uniform vec4 B[78];uniform mat4 VP;uniform float S;uniform bool sk;uniform vec4 O;out vec3 N,W;out vec2 U;
+void main(){vec3 P=p.xyz*S;vec3 q=vec3(0),m=vec3(0);
+if(sk){for(int i=0;i<4;i++){int b=int(bi[i])*3;float w=bw[i];vec4 v=vec4(P,1);q+=w*vec3(dot(B[b],v),dot(B[b+1],v),dot(B[b+2],v));m+=w*vec3(dot(B[b].xyz,n.xyz),dot(B[b+1].xyz,n.xyz),dot(B[b+2].xyz,n.xyz));}}
+else{float c=cos(O.w),s=sin(O.w);mat3 R=mat3(1,0,0,0,c,-s,0,s,c);q=R*p.xyz+O.xyz;m=R*n.xyz;}
+N=m;W=q;U=uv;gl_Position=VP*vec4(q,1);}`;
+const FS = `#version 300 es
+precision highp float;in vec3 N,W;in vec2 U;uniform sampler2D I,T;uniform float A[20];uniform vec3 eye,bellC,hot,warm;uniform int kind;uniform float pulse;out vec4 o;
+void main(){
+if(kind==2){float d=length(U);float a=.34*(1.-smoothstep(.15,1.,d));o=vec4(0,0,0,a);return;}
+vec3 n=normalize(N),v=normalize(eye-W),c;float gloss=.12,sh=24.;
+if(kind==0){vec3 t=texture(T,U).rgb;int g=int(texture(I,U).r*255./12.+.5);
+ vec3 dx=dFdx(W),dy=dFdy(W),r1=cross(dy,n),r2=cross(n,dx);float det=dot(dx,r1);vec2 ux=dFdx(U),uy=dFdy(U);vec2 e=vec2(texture(T,U+ux*.5).b-texture(T,U-ux*.5).b,texture(T,U+uy*.5).b-texture(T,U-uy*.5).b)*.11*step(max(length(ux),length(uy)),.1);
+ vec3 gr=sign(det)*(e.x*r1+e.y*r2);n=normalize(abs(det)*n-gr+n*1e-7);
+ float a=A[g];vec3 skin=vec3(.80,.765,.73),mus=vec3(.70,.60,.565);c=mix(skin,mus,t.g*.75);
+ vec3 hi=mix(warm,hot,smoothstep(.45,.9,a));c=mix(c,hi,t.g*smoothstep(0.,.3,a)*(.9+.1*pulse));c*=mix(.62,1.,smoothstep(.05,.55,t.b)*.9+.1+(1.-t.g)*.5);gloss=.16+.14*t.g;sh=30.;}
+else{c=bellC;gloss=.5;sh=40.;}
+vec3 K=normalize(vec3(.45,.75,.6)),F=normalize(vec3(-.8,.15,.35)),Bk=normalize(vec3(-.2,.35,-.95));mat3 cam=mat3(normalize(cross(vec3(0,1,0),v)),vec3(0,1,0),v);
+K=normalize(cam*K);F=normalize(cam*F);Bk=normalize(cam*Bk);
+float k=max(dot(n,K),0.),f=max(dot(n,F),0.),b=max(dot(n,Bk),0.),h=.5+.5*n.y;
+vec3 L=vec3(1.,.97,.93)*k*.92+vec3(.75,.82,1.)*f*.28+vec3(.85,.9,1.)*b*.5+mix(vec3(.17,.15,.17),vec3(.34,.35,.39),h);
+vec3 q=c*L+gloss*pow(max(dot(n,normalize(K+v)),0.),sh)*vec3(1);q+=pow(1.-max(dot(n,v),0.),3.5)*.14;
+o=vec4(pow(clamp(q,0.,1.),vec3(.92)),1);}`;
+let gl, cv, pr, u = {}, vaoB, vaoK, vaoS, nK, texI, texT, sI, sT;
+function prog() {
+  const s = (t, x) => { const q = gl.createShader(t); gl.shaderSource(q, x); gl.compileShader(q); if (!gl.getShaderParameter(q, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(q)); return q; };
+  pr = gl.createProgram(); gl.attachShader(pr, s(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, s(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr); if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(pr));
+  for (const n of ['B', 'VP', 'S', 'sk', 'O', 'I', 'T', 'A', 'eye', 'bellC', 'hot', 'warm', 'kind', 'pulse']) u[n] = gl.getUniformLocation(pr, n);
+}
+function bellMesh() { // ball, flat base and a bent handle; the handle's grip sits at the origin, the ball hangs below
+  const v = [], ix = [], R = 1.08, cy = -1.95, push = (p, n) => (v.push(...p, 1, ...n, 0, 0, 0), v.length / 10 - 1);
+  const ny = 28, nx = 36; for (let i = 0; i <= ny; i++) for (let j = 0; j <= nx; j++) { const a = i / ny * Math.PI, b = j / nx * 2 * Math.PI, n = [Math.sin(a)*Math.cos(b), Math.cos(a), Math.sin(a)*Math.sin(b)], flat = n[1] < -.86; push([n[0]*R, flat ? cy - .86*R : cy + n[1]*R, n[2]*R], flat ? [0, -1, 0] : n); if (i && j) { const q = v.length / 10 - 1; ix.push(q, q-1, q-nx-2, q, q-nx-2, q-nx-1); } }
+  const path = [], N = 40; for (let i = 0; i <= N; i++) { const t = i / N * 2 - 1, s = Math.abs(t); let x, y; if (s < .36) { x = t / .36 * .5; y = 0; } else { const f = (s - .36) / .64, a = Math.min(1, f / .45) * Math.PI / 2; x = .5 + .3 * Math.sin(a) - Math.max(0, f - .45) * .12; y = -.3 * (1 - Math.cos(a)) - Math.max(0, f - .45) * 1.75; x *= Math.sign(t); } path.push([x, y, 0]); }
+  const m = 14, r = .17; path.forEach((c, i) => { const d = norm(sub(path[Math.min(N, i+1)], path[Math.max(0, i-1)])), a = [0, 0, 1], b = cross(d, a); for (let j = 0; j <= m; j++) { const w = j / m * 2 * Math.PI, n = add(mul(a, Math.cos(w)), mul(b, Math.sin(w))); push(add(c, mul(n, r)), n); if (i && j) { const q = v.length / 10 - 1; ix.push(q, q-1, q-m-2, q, q-m-2, q-m-1); } } });
+  return [new Float32Array(v), new Uint16Array(ix)];
+}
+function flatVAO([v, ix]) {
+  const a = gl.createVertexArray(); gl.bindVertexArray(a); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+  [[0, 4, 0], [1, 4, 16], [2, 2, 32]].forEach(([l, n, o]) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 40, o); }); gl.vertexAttribI4ui(3, 0, 0, 0, 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW); return a;
+}
+let ready;
+const load = base => ready ??= (async () => {
+  rig = null;
+  cv = document.createElement('canvas'); gl = cv.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true }); if (!gl) throw Error('no webgl2');
+  cv.addEventListener('webglcontextlost', e => { e.preventDefault(); gl = null; ready = undefined; });
+  const [buf, img] = await Promise.all([fetch(base + 'body.bin').then(r => { if (!r.ok) throw Error('body'); return r.arrayBuffer(); }), new Promise((ok, no) => { const i = new Image; i.onload = () => ok(i); i.onerror = no; i.src = base + 'muscles.png'; })]);
+  const hl = new DataView(buf).getUint32(0, true); rig = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))); rest = Object.fromEntries(rig.bones.map((b, i) => [b, rig.rest[i]]));
+  prog(); let o = 4 + hl; const n = rig.n, part = s => { const b = new Uint8Array(buf, o, s); o += s; return b; };
+  vaoB = gl.createVertexArray(); gl.bindVertexArray(vaoB);
+  const attr = (l, c, t, nm, sz, int) => { gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, part(sz * n), gl.STATIC_DRAW); gl.enableVertexAttribArray(l); int ? gl.vertexAttribIPointer(l, c, t, 0, 0) : gl.vertexAttribPointer(l, c, t, nm, 0, 0); };
+  attr(0, 4, gl.SHORT, true, 8); attr(1, 4, gl.BYTE, true, 4); attr(2, 2, gl.UNSIGNED_SHORT, true, 4); attr(3, 4, gl.UNSIGNED_BYTE, false, 4, 1); attr(4, 4, gl.UNSIGNED_BYTE, true, 4);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, part(rig.i * 2), gl.STATIC_DRAW);
+  const k = bellMesh(); nK = k[1].length; vaoK = flatVAO(k); const q = []; for (const [x, z] of [[-1,-1],[1,-1],[1,1],[-1,1]]) q.push(x*5.4, 0, z*5.4, 1, 0, 1, 0, 0, x, z); vaoS = flatVAO([new Float32Array(q), new Uint16Array([0,2,1,0,3,2])]); gl.bindVertexArray(null);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  texT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
+  const sm = (a, b) => { const s = gl.createSampler(); gl.samplerParameteri(s, gl.TEXTURE_MIN_FILTER, a); gl.samplerParameteri(s, gl.TEXTURE_MAG_FILTER, b); return s; }; sI = sm(gl.NEAREST, gl.NEAREST); sT = sm(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR);
+})();
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i+2), 16) / 255);
+/* Draw one frame of a move into a 2D canvas */
+function draw(ctx, id, t, o = {}) {
+  const m = MV[id], cw = ctx.canvas.width, ch = ctx.canvas.height, ss = cw > 700 ? 1.5 : 2, W = Math.round(cw * ss), H = Math.round(ch * ss); if (!gl || !m || !cw) return false;
+  if (cv.width < W || cv.height < H) { cv.width = Math.max(cv.width, W); cv.height = Math.max(cv.height, H); }
+  const s = solve(at(m, t), m), mats = new Float32Array(312); rig.bones.forEach((b, i) => { const { R, p } = s.M[b], q = sub(p, ap(R, R0(b))); for (let r = 0; r < 3; r++) mats.set([R[0][r], R[1][r], R[2][r], q[r]], i*12 + r*4); });
+  const ya = ((o.yaw ?? m.yaw)) * D2R, pi = (o.pitch ?? m.pitch ?? 8) * D2R, lo = rig.floor - .4, hi = m.hi ?? (m.push ? 1.5 : m.tall ? 14.6 : 10), cy = (lo + hi) / 2, cz = m.push ? 0 : .2, fov = 24 * D2R, asp = W / H, hh = Math.max((hi - lo) / 2, (m.push ? 9.6 : 6.6) / asp), dist = hh / Math.tan(fov / 2) + 3;
+  const T = [0, cy, cz], E = add(T, [dist * Math.sin(ya) * Math.cos(pi), dist * Math.sin(pi), dist * Math.cos(ya) * Math.cos(pi)]), z = norm(sub(E, T)), x = norm(cross([0, 1, 0], z)), y = cross(z, x), f = 1 / Math.tan(fov / 2), n = dist - 22, fa = dist + 22, A = (fa + n) / (n - fa), Bb = 2 * fa * n / (n - fa);
+  const V = [[x[0], x[1], x[2], -dot(x, E)], [y[0], y[1], y[2], -dot(y, E)], [z[0], z[1], z[2], -dot(z, E)]], VP = new Float32Array(16); for (let c = 0; c < 4; c++) { VP[c*4] = V[0][c] * f / asp; VP[c*4+1] = V[1][c] * f; VP[c*4+2] = A * V[2][c] + (c == 3 ? Bb : 0); VP[c*4+3] = -V[2][c]; }
+  gl.viewport(0, cv.height - H, W, H); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, cv.height - H, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.useProgram(pr); gl.enable(gl.DEPTH_TEST);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texT); gl.bindSampler(0, sI); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texT); gl.bindSampler(1, sT); gl.uniform1i(u.I, 0); gl.uniform1i(u.T, 1);
+  const act = new Float32Array(20); rig.groups.forEach((g, i) => act[i] = m.hot.includes(g) ? 1 : m.warm.includes(g) ? .4 : 0);
+  gl.uniformMatrix4fv(u.VP, false, VP); gl.uniform4fv(u.B, mats); gl.uniform1f(u.S, rig.s); gl.uniform3fv(u.eye, E); gl.uniform1fv(u.A, act); gl.uniform3fv(u.hot, [.86, .11, .09]); gl.uniform3fv(u.warm, [.95, .60, .36]); gl.uniform1f(u.pulse, 1);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1i(u.sk, 0); gl.uniform1i(u.kind, 2); gl.uniform4f(u.O, 0, rig.floor - .02, m.push ? .5 : .2, 0); gl.bindVertexArray(vaoS); gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0); gl.depthMask(true); gl.disable(gl.BLEND);
+  gl.uniform1i(u.kind, 0); gl.uniform1i(u.sk, 1); gl.bindVertexArray(vaoB); gl.drawElements(gl.TRIANGLES, rig.i, gl.UNSIGNED_SHORT, 0);
+  if (!m.nobell) { gl.uniform1i(u.kind, 1); gl.uniform1i(u.sk, 0); gl.uniform3fv(u.bellC, rgb(o.bell || '#ffd91a')); gl.uniform4f(u.O, ...s.bell.C, s.bell.a * D2R); gl.bindVertexArray(vaoK); gl.drawElements(gl.TRIANGLES, nK, gl.UNSIGNED_SHORT, 0); }
+  gl.bindVertexArray(null); gl.disable(gl.SCISSOR_TEST); ctx.clearRect(0, 0, cw, ch); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(cv, 0, 0, W, H, 0, 0, cw, ch); return true;
+}
+return { load, draw, has: id => Object.hasOwn(MV, id), move: id => MV[id], names: l => l.map(g => NAMES[g]) };
+})();

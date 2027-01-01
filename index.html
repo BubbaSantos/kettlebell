@@ -101,6 +101,11 @@ nav [aria-current=page]{color:var(--on);background:var(--sun)}
 .stage{position:relative;color:var(--text);background:var(--stage);border-radius:20px;overflow:hidden;display:grid;place-items:center}
 .stage svg{width:100%;max-height:46vh;display:block}
 .stage .fl{height:46vh;max-width:100%}
+.stage .c3{width:100%;height:min(50vh,430px);display:block;touch-action:pan-y;cursor:grab}
+#p1 .stage .c3{height:40vh}
+.list .c3{width:82px;height:82px;background:var(--deep);border-radius:14px}
+.turn{position:absolute;bottom:8px;right:12px;font-size:13px;color:var(--soft);pointer-events:none}
+.key{display:grid;grid-template-columns:14px 1fr;gap:9px;align-items:start;font-size:15px;line-height:1.4;margin:0 0 5px}.key i{width:14px;height:14px;border-radius:50%;margin-top:3px}
 .fl{background-repeat:no-repeat;background-color:var(--on)}
 .list .fl{background-size:cover}
 .stage video{width:100%;max-height:60vh;object-fit:contain;display:block;background:var(--ink)}
@@ -316,7 +321,17 @@ function frontal(p){
   const arms=S.map((s,j)=>pl(C.n,12,s,joint(s,W[j],40,38,j?-1:1),W[j])).join(''),B=bell(x,y,A);
   return floor+pl(C.n,15,[138,156],[124,208],[116,258],[108,263])+pl(C.n,15,[162,156],[176,208],[184,258],[192,263])+pl(C.s,24,[139,160],[130,188])+pl(C.s,24,[161,160],[170,188])+(back?B+arms:'')+`<path d="M124 84H176L164 152H136Z" fill="${C.n}" stroke="${C.n}" stroke-width="14" stroke-linejoin="round"/>`+head(150,50)+(back?'':B+arms)}
 const draw=(m,p)=>m.front?frontal(p):side(m,p);
-const fig=(x,p=.45)=>{const m=art(x);return`<svg viewBox="${m.push?'20 60 260 220':m.over||m.tall?'10 -48 280 328':'10 22 260 256'}" role="img" aria-label="${esc(x.one||x.n)} demonstration">${draw(m,p)}</svg>`};
+const fig=(x,p=.45)=>{const m=art(x);return`<svg data-a="${esc(x.k||x.front?x.id:x.anim)}" viewBox="${m.push?'20 60 260 220':m.over||m.tall?'10 -48 280 328':'10 22 260 256'}" role="img" aria-label="${esc(x.one||x.n)} demonstration">${draw(m,p)}</svg>`};
+/* 3D body (self-hosted copy). The flat figures above stand in until it has loaded, or if the phone can't show it */
+let b3=false,b3t=null;
+const b3on=()=>b3t??=(async()=>{if(!SOLO)return;if(!window.Body3D){await new Promise((ok,no)=>{const s=document.createElement('script');s.src='body/body.js';s.onload=ok;s.onerror=no;document.head.append(s)});window.Body3D=Body3D}
+  await window.Body3D.load('body/');b3=true;up3();for(const x of[...anims])x.again?.()})().catch(()=>{b3=false}).finally(()=>setTimeout(()=>{if(!b3)b3t=null},4000));
+const b3bad=()=>{b3=false;b3t=null;b3on()};
+const sun=()=>{const v=getComputedStyle(document.documentElement).getPropertyValue('--sun').trim();return/^#[0-9a-f]{6}$/i.test(v)?v:'#ffd91a'};
+const size3=c=>{const r=c.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,900/(r.width||1));const w=Math.round(r.width*d),h=Math.round(r.height*d);if(w&&(c.width!=w||c.height!=h)){c.width=w;c.height=h;return true}};
+/* Swap the list's flat pictures for the 3D ones */
+function up3(){if(!b3)return;for(const s of document.querySelectorAll('.list svg[data-a]')){const id=s.dataset.a;if(!Body3D.has(id))continue;const c=document.createElement('canvas');c.className='c3';c.setAttribute('role','img');c.setAttribute('aria-label',s.getAttribute('aria-label'));c.width=c.height=200;if(Body3D.draw(c.getContext('2d'),id,id=='halo'?.12:id=='pushup'?.15:.46,{bell:sun()}))s.replaceWith(c);else return b3bad()}}
+const key3=id=>{const m=Body3D.move(id),n=l=>{const t=Body3D.names(l).join(', ');return t[0].toUpperCase()+t.slice(1)};return`<p class="key"><i style="background:#db1c17"></i><span><b>Working hardest:</b> ${n(m.hot)}</span></p><p class="key"><i style="background:#f2995c"></i><span><b>Helping:</b> ${n(m.warm)}</span></p>`};
 /* Flipbook clips: one picture holding every frame, 6 across */
 const okId=i=>/^[\w-]{8,80}$/.test(i||''),flat=(q,i)=>{const h=Math.ceil(q.n/6),x=i%6,y=i/6|0;return`${x*20}% ${h>1?y*100/(h-1):0}%`};
 const book=(q,i=0,x='')=>`<div class="fl" role="img" aria-label="Clip from the video" style="aspect-ratio:${+q.w}/${+q.h};background-image:url(${SOLO?blobs[q.id]||'':'/_blob/'+q.id});background-size:600% ${Math.ceil(q.n/6)*100}%;background-position:${flat(q,i)};${x}"></div>`;
@@ -325,15 +340,20 @@ const thumb=m=>art(m)?fig(m,art(m).front?.11:.45):m.clip&&okId(m.clip.id)?book(m
 /* Exercise viewer: animation or clip */
 const clips={};let slow=false,kind=get('kind','anim'),run=!still,anims=new Set,last=0;
 function viewer(box,m){
-  box.innerHTML='<div class="stage"></div><div class="ctl"><div class="seg"><button data-k="anim">Animation</button><button data-k="clip">Video</button></div><button data-k="slow"></button><button data-k="play"></button></div>';
+  box.innerHTML='<div class="stage"></div><div class="keys" hidden></div><div class="ctl"><div class="seg"><button data-k="anim">Animation</button><button data-k="clip">Video</button></div><button data-k="slow"></button><button data-k="play"></button></div>';
   const st=box.firstChild,[a,c,s,p]=box.querySelectorAll('button'),A=art(m),flip=m.clip&&okId(m.clip.id)&&(!SOLO||blobs[m.clip.id]),can=flip||m.file;let vid;
   a.parentNode.hidden=!A||!can;s.hidden=p.hidden=!A&&!can;
   const show=()=>{
     for(const x of anims)if(x.box===box||!x.el.isConnected)anims.delete(x);
-    const K=!A?'clip':!can?'anim':kind;vid=null;
+    const K=!A?'clip':!can?'anim':kind;vid=null;const ky=box.children[1];ky.hidden=true;
     a.setAttribute('aria-pressed',K=='anim');c.setAttribute('aria-pressed',K=='clip');
     if(!A&&!can){st.innerHTML='<p style="padding:50px 20px;text-align:center">No clip or animation for this move yet.</p>';return}
-    if(K=='anim'){st.innerHTML=fig(m,A.front?.1:0);anims.add({box,el:st.firstChild,m:A,t:0});lab();return}
+    if(K=='anim'&&SOLO){const id=m.k||m.front?m.id:m.anim;
+      if(b3&&Body3D.has(id)){st.innerHTML='<canvas class="c3" role="img"></canvas><span class="turn">Drag to turn</span>';const c=st.firstChild,x={box,el:c,c3:id,d:Body3D.move(id).d,t:0,yaw:Body3D.move(id).yaw,dirty:1,again:show};c.setAttribute('aria-label',(m.one||m.n)+', 3D demonstration');
+        let px=null;c.onpointerdown=e=>{px=e.clientX;c.setPointerCapture(e.pointerId)};c.onpointermove=e=>{if(px===null)return;x.yaw-=(e.clientX-px)*.6;px=e.clientX;x.dirty=1;c.nextSibling.hidden=true};c.onpointerup=c.onpointercancel=()=>{px=null};
+        anims.add(x);ky.innerHTML=key3(id);ky.hidden=false;lab();return}
+      b3on()}
+    if(K=='anim'){st.innerHTML=fig(m,A.front?.1:0);anims.add({box,el:st.firstChild,m:A,t:0,again:show});lab();return}
     if(flip){st.innerHTML=book(m.clip);anims.add({box,el:st.firstChild,q:m.clip,t:0});lab();return}
     st.innerHTML='<p style="padding:60px 16px">Loading the clip</p>';lab();
     (clips[m.id]??=fetch('clips/'+m.id+'.mp4').then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>URL.createObjectURL(new Blob([b],{type:'video/mp4'})))).then(u=>{
@@ -344,7 +364,7 @@ function viewer(box,m){
   box.onclick=e=>{const k=e.target.dataset?.k;if(!k)return;if(k=='slow'){slow=!slow;lab()}else if(k=='play'){run=!run;lab()}else if(k!=kind){kind=k;put('kind',k);show()}};
   show()}
 const tickA=t=>{const dt=Math.min(.1,(t-last)/1000);last=t;
-  for(const x of anims){if(!x.el.isConnected){anims.delete(x);continue}if(!run||!x.el.getClientRects().length)continue;x.t=(x.t+dt*(slow?.45:1)/(x.q?x.q.n/x.q.fps:x.m.d))%1;if(x.q)x.el.style.backgroundPosition=flat(x.q,Math.floor(x.t*x.q.n));else x.el.innerHTML=draw(x.m,x.t)}
+  for(const x of anims){if(!x.el.isConnected){anims.delete(x);continue}if(!x.el.getClientRects().length)continue;if(x.c3){if(size3(x.el))x.dirty=1;if(run)x.t=(x.t+dt*(slow?.45:1)/x.d)%1;if(run||x.dirty){x.dirty=0;if(!Body3D.draw(x.el.getContext('2d'),x.c3,x.t,{yaw:x.yaw,bell:sun()})){b3bad();break}}continue}if(!run)continue;x.t=(x.t+dt*(slow?.45:1)/(x.q?x.q.n/x.q.fps:x.m.d))%1;if(x.q)x.el.style.backgroundPosition=flat(x.q,Math.floor(x.t*x.q.n));else x.el.innerHTML=draw(x.m,x.t)}
   requestAnimationFrame(tickA)};requestAnimationFrame(tickA);
 
 /* Workouts */
@@ -384,7 +404,7 @@ $('mode').onclick=e=>{if(e.target.dataset.v){cfg.mode=e.target.dataset.v;setup()
 $('steps').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.s,d=+b.dataset.d,[,lo,hi,st]=STEP[k],v=Math.max(lo,Math.min(hi,cfg[k]+d*(k=='mins'&&cfg.mins+d>=5?5:st)));if(k=='kg')kg=v;cfg[k]=v;setup();$('steps').querySelector(`[data-s=${k}][data-d="${d}"]`).focus()};
 
 /* Updates. RELEASING: raise BUILD here, publish the page, then set the database document app/version to {build, notes}. */
-const BUILD=12,tried=get('upTo',0);let fresh=null;
+const BUILD=13,tried=get('upTo',0);let fresh=null;
 $('ver').textContent=BUILD;
 const upSay=(m,b)=>{$('upMsg').textContent=m;if(b)$('up').textContent=b};
 function seen(x){fresh=x&&+x.build>BUILD?x:null;$('dot').hidden=!fresh;if(fresh){upSay(tried>BUILD?$('upMsg').textContent:`Version ${fresh.build} is ready.${typeof fresh.notes=='string'?' '+fresh.notes:''}`,'Update now');$('cog').setAttribute('aria-label','Settings, update ready')}}
@@ -435,7 +455,7 @@ const info=m=>(m.how?.length?`<div><h2>How to do it</h2><ol>${m.how.map(x=>`<li>
 function moves(){
   const M=W.moves;
   $('v-moves').innerHTML=`<div><h1>${esc(W.title)}</h1><p class="soft" style="margin-top:8px">${M.length==1?'One move':M.length+' moves'}, in workout order. Learn each one before you race the clock. Switch workouts from the menu on the Train tab.</p></div><div class="list">${M.map((m,i)=>`<button data-i="${i}">${thumb(m)}<span>${esc(m.n)}<small>${esc(m.w||'')}</small></span>${learnt[m.id]?'<span class="tick">Learnt</span>':`<span>${tag(m)}</span>`}</button>`).join('')}</div>`;
-  $('v-moves').onclick=e=>{const b=e.target.closest('[data-i]');if(b)one(+b.dataset.i)}}
+  $('v-moves').onclick=e=>{const b=e.target.closest('[data-i]');if(b)one(+b.dataset.i)};up3()}
 function one(i){
   const M=W.moves,m=M[i],v=$('v-moves');
   v.innerHTML=`<div><button id="all" style="padding:0">‹ All moves</button><h1>${esc(m.one||m.n)}</h1><p class="soft" style="margin-top:6px">${m.r?m.r+(m.r==1?' rep':' reps')+(m.each?' each side':''):m.s+' seconds'+(m.each?' each side':'')} in the video.${m.w?' Works your '+esc(m.w.toLowerCase())+'.':''}</p></div><div id="vw" style="display:grid;gap:10px"></div>${info(m)}<button class="go" id="got"></button><div class="nx">${i?`<button data-i="${i-1}">‹ ${esc(M[i-1].n)}</button>`:''}${i<M.length-1?`<button data-i="${i+1}">${esc(M[i+1].n)} ›</button>`:''}</div>`;
@@ -729,7 +749,7 @@ async function store(){
 
 
 pick(get('wid','leonidas'));tab('train');
-if(SOLO){kit.then(()=>{if(!$('v-moves').hidden)moves()});latest().catch(()=>{});navigator.serviceWorker?.register('sw.js').catch(()=>{});navigator.storage?.persist?.().catch(()=>{})}
+if(SOLO){setTimeout(b3on,600);kit.then(()=>{if(!$('v-moves').hidden)moves()});latest().catch(()=>{});navigator.serviceWorker?.register('sw.js').catch(()=>{});navigator.storage?.persist?.().catch(()=>{})}
 {const d=get('draft',null);if(d){draft=d;review()}}
 fin=get('fin',null);if(fin)result();
 if(S){S.mt??=S.t0;S.rt??=S.t0;S.gap??=0;if(!S.pause)S.pause=Date.now();open()}
