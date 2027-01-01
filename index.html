@@ -331,14 +331,14 @@ const sun=()=>{const v=getComputedStyle(document.documentElement).getPropertyVal
 const size3=c=>{const r=c.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,840/(r.width||1))*fine;const w=Math.round(r.width*d),h=Math.round(r.height*d);if(w&&(c.width!=w||c.height!=h)){c.width=w;c.height=h;return true}};
 /* Turning by finger: follows straight away, glides on release, and leaves up-and-down swipes to the page */
 function turn3(c,x){let on=false,px=0,py=0,mode=0,lt=0;x.v=0;
-  const down=(X,Y)=>{on=true;mode=0;px=X;py=Y;lt=performance.now();x.v=0;x.hold=1},
-    move=(X,Y)=>{if(!on)return false;const dx=X-px,dy=Y-py;if(!mode){if(Math.hypot(dx,dy)<3)return false;mode=Math.abs(dx)>=Math.abs(dy)*.6?1:2}if(mode==2)return false;
-      const t=performance.now(),k=300/(c.clientWidth||350),d=-dx*k;x.yaw+=d;x.v=x.v*.5+d/Math.max(4,t-lt)*500;lt=t;px=X;py=Y;x.dirty=1;c.nextSibling.hidden=true;return true},
-    up=()=>{if(on&&performance.now()-lt>70)x.v=0;on=false;x.hold=0};
-  c.addEventListener('touchstart',e=>{if(e.touches.length==1)down(e.touches[0].clientX,e.touches[0].clientY)},{passive:true});
-  c.addEventListener('touchmove',e=>{if(move(e.touches[0].clientX,e.touches[0].clientY)&&e.cancelable)e.preventDefault()},{passive:false});
-  c.addEventListener('touchend',up);c.addEventListener('touchcancel',up);
-  c.onpointerdown=e=>{if(e.pointerType=='touch')return;c.setPointerCapture(e.pointerId);down(e.clientX,e.clientY)};c.onpointermove=e=>{if(e.pointerType!='touch')move(e.clientX,e.clientY)};c.onpointerup=c.onpointercancel=e=>{if(e.pointerType!='touch')up()}}
+  const down=(X,Y,T)=>{on=true;mode=0;px=X;py=Y;lt=T;x.v=0;x.hold=1},
+    move=(X,Y,T)=>{if(!on)return false;const dx=X-px,dy=Y-py;if(!mode){if(Math.hypot(dx,dy)<3)return false;mode=Math.abs(dx)>=Math.abs(dy)*.6?1:2}if(mode==2)return false;
+      const t=T,k=300/(c.clientWidth||350),d=-dx*k;x.yaw+=d;x.v=x.v*.5+d/Math.max(4,t-lt)*500;lt=t;px=X;py=Y;x.dirty=1;c.nextSibling.hidden=true;return true},
+    up=T=>{if(on&&T-lt>90)x.v=0;on=false;x.hold=0};
+  c.addEventListener('touchstart',e=>{if(e.touches.length==1)down(e.touches[0].clientX,e.touches[0].clientY,e.timeStamp)},{passive:true});
+  c.addEventListener('touchmove',e=>{if(move(e.touches[0].clientX,e.touches[0].clientY,e.timeStamp)&&e.cancelable)e.preventDefault()},{passive:false});
+  c.addEventListener('touchend',e=>up(e.timeStamp));c.addEventListener('touchcancel',e=>up(e.timeStamp));
+  c.onpointerdown=e=>{if(e.pointerType=='touch')return;c.setPointerCapture(e.pointerId);down(e.clientX,e.clientY,e.timeStamp)};c.onpointermove=e=>{if(e.pointerType!='touch')move(e.clientX,e.clientY,e.timeStamp)};c.onpointerup=c.onpointercancel=e=>{if(e.pointerType!='touch')up(e.timeStamp)}}
 /* If a phone can't keep up, draw a little less finely */
 let fine=1,avg=.016,seen3=0;const pace=dt=>{avg=avg*.92+dt*.08;if(++seen3>40&&avg>.023&&fine>.55){fine*=.82;seen3=0;avg=.016}};
 /* Swap the list's flat pictures for the 3D ones */
@@ -416,7 +416,7 @@ $('mode').onclick=e=>{if(e.target.dataset.v){cfg.mode=e.target.dataset.v;setup()
 $('steps').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.s,d=+b.dataset.d,[,lo,hi,st]=STEP[k],v=Math.max(lo,Math.min(hi,cfg[k]+d*(k=='mins'&&cfg.mins+d>=5?5:st)));if(k=='kg')kg=v;cfg[k]=v;setup();$('steps').querySelector(`[data-s=${k}][data-d="${d}"]`).focus()};
 
 /* Updates. RELEASING: raise BUILD here, publish the page, then set the database document app/version to {build, notes}. */
-const BUILD=14,tried=get('upTo',0);let fresh=null;
+const BUILD=15,tried=get('upTo',0);let fresh=null;
 $('ver').textContent=BUILD;
 const upSay=(m,b)=>{$('upMsg').textContent=m;if(b)$('up').textContent=b};
 function seen(x){fresh=x&&+x.build>BUILD?x:null;$('dot').hidden=!fresh;if(fresh){upSay(tried>BUILD?$('upMsg').textContent:`Version ${fresh.build} is ready.${typeof fresh.notes=='string'?' '+fresh.notes:''}`,'Update now');$('cog').setAttribute('aria-label','Settings, update ready')}}
