@@ -145,7 +145,7 @@ function flatVAO([v, ix]) {
 let ready;
 const load = base => ready ??= (async () => {
   rig = null;
-  cv = document.createElement('canvas'); gl = cv.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: true }); if (!gl) throw Error('no webgl2');
+  cv = document.createElement('canvas'); gl = cv.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' }); if (!gl) throw Error('no webgl2');
   cv.addEventListener('webglcontextlost', e => { e.preventDefault(); gl = null; ready = undefined; });
   const [buf, img] = await Promise.all([fetch(base + 'body.bin').then(r => { if (!r.ok) throw Error('body'); return r.arrayBuffer(); }), new Promise((ok, no) => { const i = new Image; i.onload = () => ok(i); i.onerror = no; i.src = base + 'muscles.png'; })]);
   const hl = new DataView(buf).getUint32(0, true); rig = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))); rest = Object.fromEntries(rig.bones.map((b, i) => [b, rig.rest[i]]));
@@ -162,8 +162,8 @@ const load = base => ready ??= (async () => {
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i+2), 16) / 255);
 /* Draw one frame of a move into a 2D canvas */
 function draw(ctx, id, t, o = {}) {
-  const m = MV[id], cw = ctx.canvas.width, ch = ctx.canvas.height, ss = cw > 700 ? 1.5 : 2, W = Math.round(cw * ss), H = Math.round(ch * ss); if (!gl || !m || !cw) return false;
-  if (cv.width < W || cv.height < H) { cv.width = Math.max(cv.width, W); cv.height = Math.max(cv.height, H); }
+  const m = MV[id], cw = ctx.canvas.width, ch = ctx.canvas.height, ss = cw > 420 ? 1 : 2, W = Math.round(cw * ss), H = Math.round(ch * ss); if (!gl || !m || !cw) return false;
+  if (ss == 1 ? cv.width != W || cv.height != H : cv.width < W || cv.height < H) { cv.width = W; cv.height = H; }
   const s = solve(at(m, t), m), mats = new Float32Array(312); rig.bones.forEach((b, i) => { const { R, p } = s.M[b], q = sub(p, ap(R, R0(b))); for (let r = 0; r < 3; r++) mats.set([R[0][r], R[1][r], R[2][r], q[r]], i*12 + r*4); });
   const ya = ((o.yaw ?? m.yaw)) * D2R, pi = (o.pitch ?? m.pitch ?? 8) * D2R, lo = rig.floor - .4, hi = m.hi ?? (m.push ? 1.5 : m.tall ? 14.6 : 10), cy = (lo + hi) / 2, cz = m.push ? 0 : .2, fov = 24 * D2R, asp = W / H, hh = Math.max((hi - lo) / 2, (m.push ? 9.6 : 6.6) / asp), dist = hh / Math.tan(fov / 2) + 3;
   const T = [0, cy, cz], E = add(T, [dist * Math.sin(ya) * Math.cos(pi), dist * Math.sin(pi), dist * Math.cos(ya) * Math.cos(pi)]), z = norm(sub(E, T)), x = norm(cross([0, 1, 0], z)), y = cross(z, x), f = 1 / Math.tan(fov / 2), n = dist - 22, fa = dist + 22, A = (fa + n) / (n - fa), Bb = 2 * fa * n / (n - fa);
@@ -175,7 +175,7 @@ function draw(ctx, id, t, o = {}) {
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.uniform1i(u.sk, 0); gl.uniform1i(u.kind, 2); gl.uniform4f(u.O, 0, rig.floor - .02, m.push ? .5 : .2, 0); gl.bindVertexArray(vaoS); gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_SHORT, 0); gl.depthMask(true); gl.disable(gl.BLEND);
   gl.uniform1i(u.kind, 0); gl.uniform1i(u.sk, 1); gl.bindVertexArray(vaoB); gl.drawElements(gl.TRIANGLES, rig.i, gl.UNSIGNED_SHORT, 0);
   if (!m.nobell) { gl.uniform1i(u.kind, 1); gl.uniform1i(u.sk, 0); gl.uniform3fv(u.bellC, rgb(o.bell || '#ffd91a')); gl.uniform4f(u.O, ...s.bell.C, s.bell.a * D2R); gl.bindVertexArray(vaoK); gl.drawElements(gl.TRIANGLES, nK, gl.UNSIGNED_SHORT, 0); }
-  gl.bindVertexArray(null); gl.disable(gl.SCISSOR_TEST); ctx.clearRect(0, 0, cw, ch); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(cv, 0, 0, W, H, 0, 0, cw, ch); return true;
+  gl.bindVertexArray(null); gl.disable(gl.SCISSOR_TEST); ctx.globalCompositeOperation = 'copy'; ctx.imageSmoothingEnabled = ss != 1; ctx.drawImage(cv, 0, 0, W, H, 0, 0, cw, ch); return true;
 }
 return { load, draw, has: id => Object.hasOwn(MV, id), move: id => MV[id], names: l => l.map(g => NAMES[g]) };
 })();
