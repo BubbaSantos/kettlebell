@@ -8,4 +8,6 @@ A phone workout timer and form guide for kettlebell training. Static files, no b
 
 To release a change, raise `BUILD` in `index.html` and `build` in `version.json` to the same number, then push.
 
+Adding a workout from a video calls the Claude API with a key the user enters. It is kept in that browser only, never in this repo.
+
 Workouts, the log and video clips stay in the browser on each device. Deleting the Home Screen app deletes them.

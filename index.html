@@ -191,6 +191,7 @@ ol,ul{margin:8px 0 0;padding-left:22px}li{margin:6px 0}li::marker{font-weight:80
 <button id="his" class="pill" hidden>Add his video clips</button>
 <div><h3>Theme</h3><div id="skl"></div></div>
 <div><h3>App version <span id="ver"></span></h3><button id="up" class="pill">Check for updates</button><p id="upMsg" role="status"></p></div>
+<button id="unkey" class="pill" hidden>Remove Claude API key</button>
 </div></div>
 <style>
 #imp{position:fixed;inset:0;z-index:9;background:var(--bg);overflow-y:auto;padding:max(14px,env(safe-area-inset-top)) 18px max(30px,env(safe-area-inset-bottom))}
@@ -383,7 +384,7 @@ $('mode').onclick=e=>{if(e.target.dataset.v){cfg.mode=e.target.dataset.v;setup()
 $('steps').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.s,d=+b.dataset.d,[,lo,hi,st]=STEP[k],v=Math.max(lo,Math.min(hi,cfg[k]+d*(k=='mins'&&cfg.mins+d>=5?5:st)));if(k=='kg')kg=v;cfg[k]=v;setup();$('steps').querySelector(`[data-s=${k}][data-d="${d}"]`).focus()};
 
 /* Updates. RELEASING: raise BUILD here, publish the page, then set the database document app/version to {build, notes}. */
-const BUILD=9,tried=get('upTo',0);let fresh=null;
+const BUILD=10,tried=get('upTo',0);let fresh=null;
 $('ver').textContent=BUILD;
 const upSay=(m,b)=>{$('upMsg').textContent=m;if(b)$('up').textContent=b};
 function seen(x){fresh=x&&+x.build>BUILD?x:null;$('dot').hidden=!fresh;if(fresh){upSay(tried>BUILD?$('upMsg').textContent:`Version ${fresh.build} is ready.${typeof fresh.notes=='string'?' '+fresh.notes:''}`,'Update now');$('cog').setAttribute('aria-label','Settings, update ready')}}
@@ -517,11 +518,24 @@ function drawLog(){const r=rows();$('lgN').textContent=r.length;$('lgR').textCon
   $('lgList').innerHTML=r.length?r.map(x=>`<div class="row"><div><b>${esc(x.rounds)} ${x.rounds==1?'round':'rounds'} of ${esc(x.wt||'King Leonidas')}${x.extra?' + '+esc(x.extra)+(x.extra==1?' move':' moves'):''}</b><div class="soft">${new Date(+x.at).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})}, ${mmss(+x.secs)}, ${esc(x.kg)}kg<br>${x.mode=='amrap'?esc(x.mins)+' min AMRAP':'Rounds'}, ${x.level=='learn'?'learning':'as filmed'}${x.feel?', '+esc(x.feel).toLowerCase():''}</div></div><button data-x="${esc(x.id)}">Delete</button></div>`).join(''):'<p>Nothing here yet. Finish a workout and your rounds, time and weight will show up here.</p>';
   $('lgSync').textContent=r.length?state:''}
 $('lgList').onclick=async e=>{const b=e.target.closest('[data-x]');if(!b)return;if(b.textContent=='Delete'){b.textContent='Sure?';setTimeout(()=>b.textContent='Delete',3000);return}const id=b.dataset.x;try{if(db&&remote.some(x=>x.id==id))await db.doc(base+'/'+id).delete();local=local.filter(x=>x.id!=id);remote=remote.filter(x=>x.id!=id);put('log',local)}catch{state='That didn\'t delete. Try again when you\'re online.'}drawLog()};
+/* Self-hosted copy: asks the Claude API directly with the owner's own key, which is kept only in this browser */
+const API='https://api.anthropic.com/v1/',MODEL='claude-sonnet-5-6',heads=k=>({'x-api-key':k,'anthropic-version':'2026-10-21','anthropic-dangerous-direct-browser-access':'true','content-type':'application/json'});
+const apiBad=async q=>{const m=((await q.json().catch(()=>null))?.error?.message||'')+'';return{code:q.status==401||q.status==403?'badkey':/credit|billing/i.test(m)||q.status==402?'nocredit':/usage limit|spend/i.test(m)?'spend':q.status==429?'busy':q.status>=500?'busy':'api',message:m}};
+const b64=b=>new Promise((ok,no)=>{const f=new FileReader;f.onload=()=>ok(f.result.split(',')[1]);f.onerror=no;f.readAsDataURL(b)});
+const ai={limits:async()=>({images:{maxCount:10}}),json:async(prompt,o)=>{
+  const pics=await Promise.all(o.images.map(async b=>({type:'image',source:{type:'base64',media_type:'image/jpeg',data:await b64(b)}})));
+  const q=await fetch(API+'messages',{method:'POST',signal:o.signal,headers:heads(get('ak','')),body:JSON.stringify({model:MODEL,max_tokens:20000,stream:true,messages:[{role:'user',content:[...pics,{type:'text',text:prompt}]}]})});
+  if(!q.ok)throw await apiBad(q);
+  const rd=q.body.getReader(),td=new TextDecoder;let buf='',text='';
+  for(;;){const{done,value}=await rd.read();if(done)break;buf+=td.decode(value,{stream:true});const L=buf.split('\n');buf=L.pop();
+    for(const l of L){if(!l.startsWith('data:'))continue;const e=JSON.parse(l.slice(5));if(e.type=='error')throw{code:'busy'};if(e.type=='content_block_delta'&&e.delta.type=='text_delta'){text+=e.delta.text;o.onText({text})}}}
+  return JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1))}};
+
 /* Self-hosted copy: clips live in this phone's own storage */
 const idb=f=>new Promise((ok,no)=>{const o=indexedDB.open('kbt',1);o.onupgradeneeded=()=>o.result.createObjectStore('clips');o.onerror=()=>no(o.error);o.onsuccess=()=>{const t=o.result.transaction('clips','readwrite'),q=f(t.objectStore('clips'));t.oncomplete=()=>{o.result.close();ok(q.result)};t.onerror=t.onabort=()=>no(t.error)}});
 const shelf={upload:async b=>{const id='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,10),d=await b.arrayBuffer();await idb(s=>s.put(d,id));blobs[id]=URL.createObjectURL(b);return{id}},delete:async id=>{await idb(s=>s.delete(id));URL.revokeObjectURL(blobs[id]);delete blobs[id]}};
 const unpack=async()=>{const[k,v]=[await idb(s=>s.getAllKeys()),await idb(s=>s.getAll())];k.forEach((id,i)=>blobs[id]=URL.createObjectURL(new Blob([v[i]],{type:'image/jpeg'})))};
-let sm=null,as=null,kit=SOLO?unpack().then(()=>{as=shelf},()=>{}):Promise.all(['sample','assets'].map(async n=>{try{return await window.claude?.use(n)||null}catch{return null}})).then(([a,b])=>{sm=a;as=b});
+let sm=null,as=null,kit=SOLO?unpack().then(()=>{as=shelf},()=>{}).then(()=>{if(get('ak',''))sm=ai}):Promise.all(['sample','assets'].map(async n=>{try{return await window.claude?.use(n)||null}catch{return null}})).then(([a,b])=>{sm=a;as=b});
 let busy=false;
 async function push(){if(!db||busy)return;busy=true;try{for(const x of[...mine]){await db.doc(base+'/lists/workouts/'+x.id).set(x);theirs=[...theirs.filter(y=>y.id!=x.id),x];mine=mine.filter(y=>y!==x);cache()}
   for(const x of[...local]){await db.doc(base+'/'+x.id).set(x);remote=[...remote.filter(y=>y.id!=x.id),x];local=local.filter(y=>y.id!=x.id);put('log',local)}state='Saved to your account, so it follows you between devices.'}catch{state='Saved on this device. It will sync next time you open the app.'}busy=false;if(!$('v-log').hidden)drawLog()}
@@ -550,17 +564,26 @@ $('his').onclick=()=>{$('skins').hidden=true;const ask=m=>{show(`<div class="top
       const got=get('firstClips',{});let i=0;for(const m of MOVES){if(off)return;const o=got[m.id],[at,to]=HIS[m.id];m.clip=await clip(v,{at,to},[0,.056,.879,.729],q=>prog(`Making clip ${i+1} of 9`,(i+q)/9));got[m.id]=m.clip;put('firstClips',got);if(o)as.delete(o.id).catch(()=>{});i++}
       if(off)return;hisLeft();shut();tab('moves')}
     catch(x){if(!off)ask(x=='wrong'?'That doesn\'t look like the same recording, because its length is different.':x=='store'?'This phone isn\'t letting the app store clips.':'That recording wouldn\'t open. Please try again.')}}};ask('')};
+const hand=()=>{draft={title:'',by:'',mode:'rounds',rounds:3,rest:90,mins:20,gap:0,kg:0,moves:[blank()],ask:[]};review()};
+const keyRow=()=>{$('unkey').hidden=!SOLO||!get('ak','')};keyRow();
+$('unkey').onclick=e=>{const b=e.target;if(b.textContent!='Tap again to remove it'){b.textContent='Tap again to remove it';return}put('ak','');sm=null;b.textContent='Remove Claude API key';keyRow()};
 function start(msg,note=''){
   dropVid();
-  if(SOLO){draft={title:'',by:'',mode:'rounds',rounds:3,rest:90,mins:20,gap:0,kg:0,moves:[blank()],ask:[]};return review()}
+  if(SOLO&&!get('ak','')){
+    show(`<div class="top" style="padding:0"><h1>Add a workout</h1><button id="iX">Close</button></div>${msg?`<p class="warn" role="alert">${esc(msg)}</p>`:''}<div class="set"><h2>Let Claude build it from a video</h2><p>This needs a Claude API key, once. The API is paid for separately from a Claude subscription, and each video should cost pennies.</p><ol><li>Sign in at <a href="https://platform.claude.com" target="_blank" rel="noopener">platform.claude.com</a> and add a few dollars of credit.</li><li>Set a low monthly spend limit, so a mistake can't cost much.</li><li>Create an API key and paste it here.</li></ol></div><label>API key<input id="iKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-..."></label><button class="go" id="iGo">Save key</button><p class="soft">The key is kept on this phone and sent only to Claude. You can remove it in settings.</p><button id="iHand">Type a workout in myself instead</button>`);
+    $('iX').onclick=shut;$('iHand').onclick=hand;
+    $('iGo').onclick=async e=>{const k=$('iKey').value.trim();if(!/^sk-ant-\S{20,}$/.test(k))return start('That doesn\'t look like a Claude API key. It should start with sk-ant-.');
+      e.target.disabled=true;e.target.textContent='Checking';
+      try{const q=await fetch(API+'models/'+MODEL,{headers:heads(k)});if(!q.ok)throw await apiBad(q);put('ak',k);if(get('ak','')!=k)throw{code:'store'};sm=ai;keyRow();start('')}
+      catch(x){start(x?.code=='badkey'?'Claude didn\'t accept that key. Copy it again and paste the whole thing.':x?.code=='store'?'This phone isn\'t letting the app save the key.':'Couldn\'t check the key. Make sure you\'re online and try again.')}};return}
   show(`<div class="top" style="padding:0"><h1>Add a workout</h1><button id="iX">Close</button></div>${msg?`<p class="warn" role="alert">${esc(msg)}</p>`:''}
   <p>Screen-record the whole video once through, then choose it here. Claude reads the exercises, reps and rounds from it.</p>
   <label>Caption or notes (optional)<textarea id="iNote" rows="3" placeholder="Paste the caption if it lists reps, rounds or rest"></textarea></label>
   <label class="file big">Choose recording<input type="file" id="iFile" accept="video/*"></label>
-  <p class="soft">The recording stays on your phone. Still pictures from it go to Claude, which uses your Claude allowance, and short clips are saved with the app.</p>
+  <p class="soft">The recording stays on your phone. Still pictures from it go to Claude, ${SOLO?'which uses your API credit, and short clips are kept on this phone.':'which uses your Claude allowance, and short clips are saved with the app.'}</p>
   <button id="iHand">Type it in myself instead</button>`);
   $('iNote').value=note;$('iX').onclick=shut;
-  $('iHand').onclick=()=>{draft={title:'',by:'',mode:'rounds',rounds:3,rest:90,mins:20,gap:0,kg:0,moves:[blank()],ask:[]};review()};
+  $('iHand').onclick=hand;
   $('iFile').onchange=e=>{const f=e.target.files[0];if(f)read(f,$('iNote').value)}}
 const blank=()=>({n:'',one:'',r:5,lr:5,s:0,each:false,w:'',how:[],bad:[],easy:'',over:0,anim:'',at:0,to:0});
 function busyView(t){show(`<h1 id="iT" role="status"></h1><div class="bar"><i id="iB"></i></div><p id="iP">Keep this screen open until it finishes.</p><button class="go" id="iStop">Cancel</button>`);$('iT').textContent=t;awake()}
@@ -631,6 +654,10 @@ async function read(file,note){
      :c=='none'?'Claude couldn\'t find a workout in that video. Check it\'s the right recording, or paste the caption to help.'
      :c=='noai'||c=='not_granted'||c=='sampling_disabled'||c=='images_unavailable'||c=='capability_disabled'||c=='not_declared'?'Claude isn\'t available to this app right now. Reopen the app and allow it when asked, or type the workout in yourself.'
      :c=='rate_limited'?'You\'ve reached a Claude usage limit. Wait a while and try again.'
+     :c=='badkey'?'Claude didn\'t accept your API key. Remove it in settings, then add a new one.'
+     :c=='nocredit'?'Your Claude API account is out of credit. Top it up at platform.claude.com, then try again.'
+     :c=='spend'?'You\'ve reached the spend limit on your Claude API account. Raise it at platform.claude.com, or wait until it resets.'
+     :c=='busy'?'Claude is busy right now. Wait a minute and try again.'
      :c=='session_expired'?'You\'ve been signed out of Claude. Sign in again, then retry.'
      :'Something went wrong while reading the video. Please try again.',note)}}
 function clean(j,d){
@@ -649,7 +676,7 @@ function edit(w){dropVid();draft=JSON.parse(JSON.stringify(w));draft.ask=[];revi
 function review(msg=''){
   const D=draft,old=!!D.id,step=(k,l)=>`<div class="step"><span>${l}</span><div><button data-q="${k}" data-d="-1" aria-label="Less ${l}">−</button><b>${STEP[k][4](D[k])}</b><button data-q="${k}" data-d="1" aria-label="More ${l}">+</button></div></div>`;
   const y=$('imp').hidden?0:$('imp').scrollTop,was=!!$('rT');
-  show(`<div class="top" style="padding:0"><h1>${old?'Edit workout':SOLO?'Add a workout':'Check it over'}</h1><button id="iX">${old?'Cancel':'Discard'}</button></div>
+  show(`<div class="top" style="padding:0"><h1>${old?'Edit workout':SOLO&&!vid&&!D.title?'Add a workout':'Check it over'}</h1><button id="iX">${old?'Cancel':'Discard'}</button></div>
   ${msg?`<p class="warn" role="alert">${esc(msg)}</p>`:''}
   ${D.ask?.length?`<div class="warn"><h3>Worth checking</h3><ul>${D.ask.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
   <label>Workout name<input id="rT" maxlength="60" value="${esc(D.title)}"></label>
