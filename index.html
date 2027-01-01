@@ -46,14 +46,15 @@ button{font:inherit;font-weight:700;color:inherit;background:none;border:0;min-h
 </head>
 <body>
 <style>
-.hd{display:flex;align-items:center;gap:8px;margin-bottom:-10px}.hd b{flex:1}
+.hd{display:flex;align-items:center;gap:8px;margin-bottom:-10px}.hd{justify-content:space-between}
 .hole{fill:var(--deep)}#dot{position:absolute;top:-3px;right:-3px;width:14px;height:14px;border-radius:50%;background:var(--hot);border:2px solid var(--bg)}
 .hd button{position:relative;width:44px;display:grid;place-items:center;background:var(--deep);border-radius:13px;padding:0}
-#skins{position:fixed;z-index:12;inset:auto 0 0;background:var(--ink);color:var(--onink);border-radius:22px 22px 0 0;max-height:90%;overflow-y:auto;padding:16px 18px max(18px,env(safe-area-inset-bottom));box-shadow:0 -6px 30px #0007}
-#skins>div{max-width:600px;margin:auto;display:grid;gap:18px}
+#wkB{width:auto!important;padding:0 16px!important;grid-auto-flow:column;gap:9px}
+#skins,#wm{position:fixed;z-index:12;inset:auto 0 0;background:var(--ink);color:var(--onink);border-radius:22px 22px 0 0;max-height:90%;overflow-y:auto;padding:16px 18px max(18px,env(safe-area-inset-bottom));box-shadow:0 -6px 30px #0007}
+#skins>div,#wm>div{max-width:600px;margin:auto;display:grid;gap:18px}
 #skins h3{margin-bottom:10px}.pill{background:var(--deep);color:var(--text);border-radius:13px;min-height:52px;width:100%}
 #upMsg{margin-top:8px;font-size:15px}
-#skins .top{padding:0}#skins .top button{color:var(--text)}
+#skins .top,#wm .top{padding:0}#skins .top button,#wm .top button{color:var(--text)}
 #skl{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 #skl button{display:grid;gap:5px;justify-items:center;padding:0 0 4px;font-size:14px;line-height:1.2}
 #skl i{display:grid;place-items:center;width:100%;height:66px;border-radius:14px;background:var(--bg);border:2px solid var(--line)}
@@ -71,9 +72,9 @@ main{max-width:620px;margin:auto;padding:max(20px,env(safe-area-inset-top)) 18px
 #wks{display:grid}
 #wks div{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line)}
 #wks div button:first-child{flex:1;text-align:left;padding:8px 0;min-height:52px;overflow-wrap:anywhere}
-#wks small{display:block;font-weight:400;font-size:15px;color:var(--soft)}
-#wks [aria-pressed=true] b{color:var(--hot)}
-#wks div button+button{background:var(--deep);border-radius:12px;padding:0 14px;font-size:15px}
+#wks small{display:block;font-weight:400;font-size:15px;color:var(--onsoft)}
+#wks [aria-pressed=true] b{color:var(--sun)}
+#wks div button+button{color:var(--text);background:var(--deep);border-radius:12px;padding:0 14px;font-size:15px}
 .file{color:var(--onink);background:var(--ink);border-radius:13px;min-height:54px;padding:0 14px;font-weight:700}
 nav{position:fixed;z-index:5;inset:auto 0 0;background:var(--ink);padding:6px 12px max(8px,env(safe-area-inset-bottom))}
 nav div{max-width:600px;margin:auto;display:flex}
@@ -82,10 +83,9 @@ nav [aria-current=page]{color:var(--on);background:var(--sun)}
 </style>
 <main id="main">
 <section class="view" id="v-train">
-  <div class="hd"><b>Kettlebell trainer</b><button id="cog" aria-label="Settings"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><g stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></g><circle cx="12" cy="12" r="6.6" fill="currentColor"/><circle class="hole" cx="12" cy="12" r="3"/></svg><i id="dot" hidden></i></button></div>
+  <div class="hd"><button id="wkB" aria-haspopup="dialog">Workouts<svg viewBox="0 0 12 8" width="13" height="9" aria-hidden="true"><path d="M1.5 1.5L6 6l4.5-4.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="cog" aria-label="Settings"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><g stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></g><circle cx="12" cy="12" r="6.6" fill="currentColor"/><circle class="hole" cx="12" cy="12" r="3"/></svg><i id="dot" hidden></i></button></div>
   <div class="hero"><div><h1 id="wT"></h1><p class="soft" id="wS" style="margin-top:10px;overflow-wrap:anywhere"></p></div>
   <svg viewBox="0 0 200 224" role="img" aria-label="Kettlebell"><path d="M58 96C40 20 62 10 100 10s60 10 42 86" fill="none" stroke="var(--ink)" stroke-width="21"/><circle cx="100" cy="146" r="74" fill="var(--ink)"/><circle cx="100" cy="146" r="45" fill="var(--sun)"/><text id="heroKg" x="100" y="163" text-anchor="middle" font-size="46" font-weight="900" fill="var(--on)">20</text></svg></div>
-  <div class="set" id="wkSet"><h3>Workouts</h3><div id="wks"></div></div>
   <div class="set"><h3>Level</h3><div class="seg" id="level"><button data-v="learn">Learning</button><button data-v="full">As filmed</button></div><p class="soft" id="levelNote"></p></div>
   <div class="set"><h3>Timer</h3><div class="seg" id="mode"><button data-v="rounds">Rounds and rest</button><button data-v="amrap">AMRAP</button></div><p class="soft" id="modeNote"></p><div id="steps"></div></div>
   <button class="go" id="start">Start workout</button>
@@ -186,6 +186,7 @@ ol,ul{margin:8px 0 0;padding-left:22px}li{margin:6px 0}li::marker{font-weight:80
   <p id="wake" class="soft" style="text-align:center;font-size:14px;padding:0 16px" hidden>Your screen may sleep. The clock stays right, but beeps will stop while it's off.</p>
   <div class="bot"><button id="back">Back</button><button class="main" id="adv"></button><button id="pause">Pause</button></div>
 </div>
+<div id="wm" role="dialog" aria-label="Workouts" hidden><div><div class="top"><h2>Workouts</h2><button id="wmX">Done</button></div><div id="wks"></div><button id="add2" class="pill">+ Add a workout</button></div></div>
 <div id="skins" role="dialog" aria-label="Settings" hidden><div><div class="top"><h2>Settings</h2><button id="skX">Done</button></div>
 <button id="add" class="pill">+ Add a workout</button>
 <button id="his" class="pill" hidden>Add his video clips</button>
@@ -369,7 +370,6 @@ function setup(){
   const own=W!=FIRST,n=W.moves.length;
   $('wT').textContent=W.title;
   if(own)$('wS').textContent=`${n} ${n==1?'move':'moves'}${W.by?'. From '+W.by:''}.`;else $('wS').innerHTML='Nine moves, one kettlebell, both hands. Workout by '+LINK+'.';
-  $('wkSet').hidden=all().length<2;
   $('wks').innerHTML=all().map(w=>`<div><button data-w="${esc(w.id)}" aria-pressed="${w.id==W.id}"><b>${esc(w.title)}</b><small>${w.moves.length} ${w.moves.length==1?'move':'moves'}, ${w.mode=='amrap'?w.mins+' min AMRAP':w.rounds+(w.rounds==1?' round':' rounds')}</small></button>${w==FIRST?'':`<button data-e="${esc(w.id)}">Edit</button>`}</div>`).join('');
   for(const k of['level','mode'])for(const b of $(k).children)b.setAttribute('aria-pressed',b.dataset.v==cfg[k]);
   const th=W.kg?` ${own?'The video':'He'} uses ${W.kg}kg${W.kg==kg?', the same as yours':''}.`:'';
@@ -378,13 +378,13 @@ function setup(){
   $('modeNote').textContent=cfg.mode==W.mode?`How the video does it: ${src}.`:cfg.mode=='rounds'?'A set number of rounds with rests, at your own pace.':'As many rounds as possible before the clock runs out. Good form still comes first.';
   $('steps').innerHTML=[...(cfg.mode=='rounds'?['rounds','rest']:['mins']),...(W.moves.some(m=>m.s)?['gap']:[]),'kg'].map(k=>`<div class="step"><span>${STEP[k][0]}</span><div><button data-s="${k}" data-d="-1" aria-label="Less ${STEP[k][0]}">−</button><b>${STEP[k][4](cfg[k])}</b><button data-s="${k}" data-d="1" aria-label="More ${STEP[k][0]}">+</button></div></div>`).join('');
   $('heroKg').textContent=kg}
-$('wks').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.w){pick(b.dataset.w);scrollTo(0,0)}else edit(find(b.dataset.e))};
+$('wks').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('wm').hidden=true;if(b.dataset.w){pick(b.dataset.w);scrollTo(0,0)}else edit(find(b.dataset.e))};
 $('level').onclick=e=>{const v=e.target.dataset.v;if(!v||v==cfg.level)return;cfg.level=v;Object.assign(cfg,easyCfg(W,v));setup()};
 $('mode').onclick=e=>{if(e.target.dataset.v){cfg.mode=e.target.dataset.v;setup()}};
 $('steps').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.s,d=+b.dataset.d,[,lo,hi,st]=STEP[k],v=Math.max(lo,Math.min(hi,cfg[k]+d*(k=='mins'&&cfg.mins+d>=5?5:st)));if(k=='kg')kg=v;cfg[k]=v;setup();$('steps').querySelector(`[data-s=${k}][data-d="${d}"]`).focus()};
 
 /* Updates. RELEASING: raise BUILD here, publish the page, then set the database document app/version to {build, notes}. */
-const BUILD=10,tried=get('upTo',0);let fresh=null;
+const BUILD=11,tried=get('upTo',0);let fresh=null;
 $('ver').textContent=BUILD;
 const upSay=(m,b)=>{$('upMsg').textContent=m;if(b)$('up').textContent=b};
 function seen(x){fresh=x&&+x.build>BUILD?x:null;$('dot').hidden=!fresh;if(fresh){upSay(tried>BUILD?$('upMsg').textContent:`Version ${fresh.build} is ready.${typeof fresh.notes=='string'?' '+fresh.notes:''}`,'Update now');$('cog').setAttribute('aria-label','Settings, update ready')}}
@@ -417,6 +417,11 @@ $('skl').onclick=e=>{const b=e.target.closest('button');if(b){skin=b.dataset.v;p
 $('cog').onclick=()=>{$('skins').hidden=false;$('skX').focus()};
 const unskin=()=>{$('skins').hidden=true;$('cog').focus()};
 $('skX').onclick=unskin;
+$('wkB').onclick=()=>{$('wm').hidden=false;$('wmX').focus()};
+const unwm=()=>{$('wm').hidden=true;$('wkB').focus()};
+$('wmX').onclick=unwm;$('add2').onclick=()=>{$('wm').hidden=true;start('')};
+document.addEventListener('pointerdown',e=>{if(!$('wm').hidden&&!e.target.closest('#wm'))$('wm').hidden=true});
+document.addEventListener('keydown',e=>{if(e.key=='Escape'&&!$('wm').hidden)unwm()});
 document.addEventListener('pointerdown',e=>{if(!$('skins').hidden&&!e.target.closest('#skins'))$('skins').hidden=true});
 document.addEventListener('keydown',e=>{if(e.key=='Escape'&&!$('skins').hidden)unskin()});
 skins();
@@ -429,7 +434,7 @@ $('tabs').onclick=e=>{if(e.target.dataset.t)tab(e.target.dataset.t)};
 const info=m=>(m.how?.length?`<div><h2>How to do it</h2><ol>${m.how.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></div>`:'')+(m.easy?`<div class="easy"><h3>While you're learning</h3><p style="margin-top:6px">${esc(m.easy)}</p></div>`:'')+(m.bad?.length?`<div><h2>Watch out for</h2><ul>${m.bad.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'');
 function moves(){
   const M=W.moves;
-  $('v-moves').innerHTML=`<div><h1>${esc(W.title)}</h1><p class="soft" style="margin-top:8px">${M.length==1?'One move':M.length+' moves'}, in workout order. Learn each one before you race the clock. Switch workouts on the Train tab.</p></div><div class="list">${M.map((m,i)=>`<button data-i="${i}">${thumb(m)}<span>${esc(m.n)}<small>${esc(m.w||'')}</small></span>${learnt[m.id]?'<span class="tick">Learnt</span>':`<span>${tag(m)}</span>`}</button>`).join('')}</div>`;
+  $('v-moves').innerHTML=`<div><h1>${esc(W.title)}</h1><p class="soft" style="margin-top:8px">${M.length==1?'One move':M.length+' moves'}, in workout order. Learn each one before you race the clock. Switch workouts from the menu on the Train tab.</p></div><div class="list">${M.map((m,i)=>`<button data-i="${i}">${thumb(m)}<span>${esc(m.n)}<small>${esc(m.w||'')}</small></span>${learnt[m.id]?'<span class="tick">Learnt</span>':`<span>${tag(m)}</span>`}</button>`).join('')}</div>`;
   $('v-moves').onclick=e=>{const b=e.target.closest('[data-i]');if(b)one(+b.dataset.i)}}
 function one(i){
   const M=W.moves,m=M[i],v=$('v-moves');
