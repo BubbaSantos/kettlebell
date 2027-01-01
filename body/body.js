@@ -65,6 +65,67 @@ function solve(p, m) {
   const ax = perp(hx, bd), ups = mul(bd, -1); return { M, bells: m.nobell ? [] : [{ C: m.apart ? add(C, mul(hx, -m.apart)) : C, K: [ax, ups, cross(ax, ups)] }, ...(m.two ? [{ C: p.ft, K: [ax, ups, cross(ax, ups)] }] : [])] };
 }
 
+/* Movement copied from a video: joint positions per frame, turned into bone directions on this body */
+const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t*t*(3 - 2*t); };
+function pick(c, t) {
+  const n = c.f.length; let u; if (c.wrap) u = t * n; else { u = t < .5 ? t * 2 : 2 - t * 2; u *= n - 1; }
+  const at = i => c.f[c.wrap ? ((i % n) + n) % n : Math.max(0, Math.min(n - 1, i))], i = Math.floor(u), f = u - i, A = at(i-1), B = at(i), C = at(i+1), D = at(i+2), o = [];
+  for (let k = 0; k < 60; k += 3) o.push([0, 1, 2].map(j => { const a = A[k+j], b = B[k+j], c = C[k+j], d = D[k+j]; return .0005*(2*b + (c-a)*f + (2*a-5*b+4*c-d)*f*f + (3*b-a-3*c+d)*f*f*f); })); return o;
+}
+function solveCap(c, t) {
+  const J = pick(c, t), M = {}, set = (n, R, p) => M[n] = { R, p }, dir = (a, b) => norm(sub(J[b], J[a])), F = rig.floor, mid = (a, b) => mul(add(J[a], J[b]), .5);
+  const hipM = mid(10, 11), upv = norm(sub(mid(0, 1), hipM)), body = l => { const x = perp(l, upv); return [x, upv, cross(x, upv)]; }, Rp = body(add(mul(norm(sub(J[10], J[11])), 1), mul(norm(sub(J[0], J[1])), .35))), Rc = body(add(norm(sub(J[0], J[1])), mul(norm(sub(J[10], J[11])), .25)));
+  const H0 = [0, R0('thigh.L')[1], R0('thigh.L')[2]]; set('root', Rp, ap(Rp, sub(R0('root'), H0))); let prev = 'root', i = 0;
+  for (const n of ['spine05', 'spine04', 'spine03', 'spine02', 'spine01']) { set(n, blend(Rp, Rc, ++i / 5), add(M[prev].p, ap(M[prev].R, sub(R0(n), R0(prev))))); prev = n; }
+  const Sp = M.spine01, flatF = norm([Rc[2][0], 0, Rc[2][2] + .001]), lying = sm(.55, .2, Math.abs(upv[1])), Up = [norm(cross([0, 1, 0], flatF)), [0, 1, 0], flatF], lk = .6 * (1 - lying);
+  set('neck', blend(Sp.R, Up, lk * .5), add(Sp.p, ap(Sp.R, sub(R0('neck'), R0('spine01'))))); set('head', blend(Sp.R, Up, lk), add(M.neck.p, ap(M.neck.R, sub(R0('head'), R0('neck')))));
+  const both = c.hold == 'both', holders = { left: 'L', right: 'R', two: 'LR' }[c.hold] || '', arm = {}, mineB = {};
+  for (const s of 'LR') {
+    const o = s == 'L' ? 0 : 1, g = o ? -1 : 1, u = dir(o, 2+o), f = dir(2+o, 4+o), cl = 'clavicle.' + s, ua = 'upper.' + s, rise = sm(-.1, .95, dot(u, upv)) * 24 - 3, Rk = mm(Sp.R, mm(Rz(g * rise), Ry(-g * 10 * sm(-.3, .6, dot(u, Rc[2]))))), cp = add(Sp.p, ap(Sp.R, sub(R0(cl), R0('spine01')))), S = add(cp, ap(Rk, sub(R0(ua), R0(cl))));
+    set(cl, Rk, cp); const l1 = len(sub(R0('fore1.' + s), R0(ua))), l2 = len(sub(R0('hand.' + s), R0('fore1.' + s))), E = add(S, mul(u, l1)), W = add(E, mul(f, l2)), bend = Math.acos(Math.max(-1, Math.min(1, dot(u, f)))) / D2R;
+    const def = add(mul(u, -dot(u, [0, 1, 0])), [g * .25, 0, 0]), pole = add(mul(norm(sub(E, mul(add(S, W), .5))), sm(4, 30, bend) * 1.0), add(mul(perp(add(mul(Rc[2], -1), mul(Rc[0], g * .4)), u), .25), mul(def, .02)));
+    arm[s] = { g, S, E, W, u, f, l1, l2, bend, pole, thumb: norm(sub(J[6+o], J[8+o])) };
+  }
+  // where the bell hangs: in line with straight arms, below bent ones, on the back of the forearm when held up in one hand
+  const str = a => sm(45, 20, a.bend); let C, bd, hx, grip = 0; const bells = [];
+  if (both) {
+    const a = arm.L, b = arm.R, f = norm(add(a.f, b.f)), w = mul(add(a.W, b.W), .5), high = sm(.2, 1.6, dot(sub(w, mul(add(a.S, b.S), .5)), [0, 1, 0]));
+    C = add(w, mul(f, .75)); bd = norm(mixv(c.up ? [0, 1, 0.001] : [0, -1, 0.001], f, c.up ? high : Math.max(str(a) * .5 + str(b) * .5, high))); hx = norm(add(mul(norm(sub(b.W, a.W)), .4), mul(Rc[0], -1)));
+    grip = sm(35, 65, (a.bend + b.bend) / 2) * sm(.6, 1.6, dot(sub(w, mul(add(a.S, b.S), .5)), Rc[2])); grip = Math.max(c.up ? 1 : grip, high * sm(.5, .9, Math.abs(bd[1])) * .999);
+    bells.push({ C, bd, hx });
+  } else for (const m of holders) {
+    const a = arm[m], g = a.g, upn = sm(.1, .65, a.f[1]), b = { C: add(a.W, mul(a.f, .78)), bd: norm(mixv(mixv([0, -1, 0], a.f, str(a)), add(add(mul(Rc[0], g * .55), [0, -.62, 0]), mul(flatF, -.3)), upn)), hx: norm(mixv(a.thumb, mul(Rc[0], -g), .45)) };
+    bells.push(b); mineB[m] = b;
+  }
+  for (const s of 'LR') {
+    const a = arm[s], o = s == 'L' ? 0 : 1, gr = rig.grip[s], ua = 'upper.' + s, f1 = 'fore1.' + s, f2 = 'fore2.' + s, hd = 'hand.' + s, sd = 'shoulder.' + s, holds = mineB[s];
+    const k1 = both ? norm(mixv(mul(hx, a.g), add([0, 1, 0], mul(Rc[2], .25)), grip)) : holds ? holds.hx : norm(add(a.thumb, mul(Rc[2], .6)));
+    let fd = a.f, r, Rh; const gp = both ? add(C, add(mul(hx, -a.g * lerp(.44, .68, grip)), mul(bd, .62 * grip))) : add(a.W, mul(a.f, .78));
+    for (let i = 0; i < 5; i++) { Rh = align(gr.k, gr.f, k1, fd); const W = sub(gp, ap(Rh, sub(gr.o, R0(hd)))); r = ik(a.S, W, a.l1, a.l2, a.pole); fd = norm(sub(r.end, r.mid)); }
+    const u0 = sub(R0(f1), R0(ua)), v0 = sub(R0(hd), R0(f1)), side = mul(r.q, -1), Ru = align(u0, v0, norm(sub(r.mid, a.S)), side), Rf = align(v0, mul(u0, -1), fd, side), Rk = M['clavicle.' + s].R, Rs = blend(Rk, Ru, .42), Rt = blend(Rf, Rh, .55);
+    set(sd, Rs, sub(a.S, ap(Rs, sub(R0(ua), R0(sd))))); set(ua, Ru, a.S); set(f1, blend(Rf, Rh, .12), r.mid); set(f2, Rt, sub(r.end, ap(Rt, sub(R0(hd), R0(f2))))); set(hd, Rh, r.end);
+    // legs from the video's thigh and shin directions
+    const th = 'thigh.' + s, sn = 'shin.' + s, ft = 'foot.' + s, u = dir(10+o, 12+o), v = dir(12+o, 14+o), hp = add(M.root.p, ap(Rp, sub(R0(th), R0('root')))), L1 = len(sub(R0(sn), R0(th))), L2 = len(sub(R0(ft), R0(sn))), K = add(hp, mul(u, L1)), A = add(K, mul(v, L2)), bend = Math.acos(Math.max(-1, Math.min(1, dot(u, v)))) / D2R;
+    let toe = dir(16+o, 18+o); const pitch = Math.asin(Math.max(-1, Math.min(1, -toe[1]))) / D2R; a.leg = { hp, A, L1, L2, th, sn, ft, pole: add(mul(norm(sub(K, mul(add(hp, A), .5))), sm(5, 30, bend)), mul(add(Rp[2], [toe[0], 0, toe[2]]), .3)), toe: norm([toe[0], 0, toe[2]]), pitch: pitch > 42 ? pitch : 0, v };
+  }
+  // stand it on the floor
+  const L = [arm.L.leg, arm.R.leg], sole = q => q.A[1] - Math.max(.99, 1.9 * Math.sin(q.pitch * D2R) + .99 * Math.cos(q.pitch * D2R)), low = [sole(L[0]), sole(L[1])], flat = Math.abs(upv[1]) < .6;
+  let lo = Math.min(...low); if (flat) { lo = Math.min(lo, M.root.p[1] - 1.1, Sp.p[1] - 1.2); for (const s of 'LR') lo = Math.min(lo, M['hand.' + s].p[1] - .5); if (C && both) lo = Math.min(lo, C[1] + bd[1] * 1.95 - 1.08); }
+  const wt = low.map(y => Math.exp(-(y - lo) * 1.6)), ws = wt[0] + wt[1], off = [-(L[0].A[0]*wt[0] + L[1].A[0]*wt[1]) / ws, F - lo, -(L[0].A[2]*wt[0] + L[1].A[2]*wt[1]) / ws]; if (flat) { off[0] = -M.root.p[0]; off[2] = -M.root.p[2]; }
+  for (const k in M) M[k].p = add(M[k].p, off); for (const b of bells) b.C = add(b.C, off);
+  for (const q of L) {
+    const hp = add(q.hp, off), A = add(q.A, off), gap = A[1] - (F + .99), pl = flat && !q.pitch ? 0 : sm(3.4, 1.7, gap), R = blend(align([0, -1, 0], [0, 0, 1], q.v, add(q.toe, mul(q.v, -.2))), align([0, 0, 1], [0, 1, 0], ap(align([0, 0, 1], [0, 1, 0], q.toe, [0, 1, 0]), [0, -Math.sin(q.pitch * D2R), Math.cos(q.pitch * D2R)]), [0, 1, .0001]), q.pitch || !flat ? Math.max(pl, .5) : .4);
+    A[1] = lerp(A[1], F + Math.max(.99, 1.9 * Math.sin(q.pitch * D2R) + .99 * Math.cos(q.pitch * D2R)), pl); const k = ik(hp, A, q.L1, q.L2, q.pole); set(q.th, align(sub(R0(q.sn), R0(q.th)), [0, 0, 1], sub(k.mid, hp), k.q), hp); set(q.sn, align(sub(R0(q.ft), R0(q.sn)), [0, 0, 1], sub(k.end, k.mid), k.q), k.mid); set(q.ft, R, k.end);
+  }
+  return { M, bells: bells.map(b => { const ax = perp(b.hx, b.bd), ups = mul(b.bd, -1); return { C: b.C, K: [ax, ups, cross(ax, ups)] }; }) };
+}
+/* Frame the whole copied movement once */
+const caps = new WeakMap;
+function capMove(c) {
+  let m = caps.get(c); if (m) return m; let hi = -99, w = 0; for (let i = 0; i < 16; i++) { const s = solveCap(c, i / 16); for (const k in s.M) { const p = s.M[k].p; hi = Math.max(hi, p[1] + (k == 'head' ? 2.3 : .6)); w = Math.max(w, Math.hypot(p[0], p[2])); } for (const b of s.bells) { const q = add(b.C, mul(b.K[1], -1.95)); hi = Math.max(hi, q[1] + 1.1); w = Math.max(w, Math.hypot(q[0], q[2]) + 1); } }
+  m = { cap: c, yaw: c.yaw, d: c.f.length / c.fps * (c.wrap ? 1 : 2), hi: Math.max(hi + .3, 1), w: w + .7, cz: 0, hot: c.hot || [], warm: c.warm || [] }; caps.set(c, m); return m;
+}
+
 const ez = f => f*f*(3 - 2*f);
 function at(m, t) {
   if (m.path) return m.path(t);
@@ -195,9 +256,9 @@ const load = base => ready ??= (async () => {
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i+2), 16) / 255);
 /* Draw one frame of a move into a 2D canvas */
 function draw(ctx, id, t, o = {}) {
-  const m = MV[id], cw = ctx.canvas.width, ch = ctx.canvas.height, ss = cw > 420 ? 1 : 2, W = Math.round(cw * ss), H = Math.round(ch * ss); if (!gl || !m || !cw) return false;
+  const m = typeof id == 'object' ? capMove(id) : MV[id], cw = ctx.canvas.width, ch = ctx.canvas.height, ss = cw > 420 ? 1 : 2, W = Math.round(cw * ss), H = Math.round(ch * ss); if (!gl || !m || !cw) return false;
   if (ss == 1 ? cv.width != W || cv.height != H : cv.width < W || cv.height < H) { cv.width = W; cv.height = H; }
-  const s = solve(at(m, t), m), mats = new Float32Array(312); rig.bones.forEach((b, i) => { const { R, p } = s.M[b], q = sub(p, ap(R, R0(b))); for (let r = 0; r < 3; r++) mats.set([R[0][r], R[1][r], R[2][r], q[r]], i*12 + r*4); });
+  const s = m.cap ? solveCap(m.cap, t) : solve(at(m, t), m), mats = new Float32Array(312); rig.bones.forEach((b, i) => { const { R, p } = s.M[b], q = sub(p, ap(R, R0(b))); for (let r = 0; r < 3; r++) mats.set([R[0][r], R[1][r], R[2][r], q[r]], i*12 + r*4); });
   const ya = ((o.yaw ?? m.yaw)) * D2R, pi = (o.pitch ?? m.pitch ?? 8) * D2R, lo = rig.floor - .4, hi = m.hi ?? (m.push ? 1.5 : m.tall ? 14.6 : 10), cy = (lo + hi) / 2, cz = m.cz ?? (m.push ? 0 : .2), fov = 24 * D2R, asp = W / H, hh = Math.max((hi - lo) / 2, (m.w ?? (m.push ? 9.6 : 6.6)) / asp), dist = hh / Math.tan(fov / 2) + 3;
   const T = [0, cy, cz], E = add(T, [dist * Math.sin(ya) * Math.cos(pi), dist * Math.sin(pi), dist * Math.cos(ya) * Math.cos(pi)]), z = norm(sub(E, T)), x = norm(cross([0, 1, 0], z)), y = cross(z, x), f = 1 / Math.tan(fov / 2), n = dist - 22, fa = dist + 22, A = (fa + n) / (n - fa), Bb = 2 * fa * n / (n - fa);
   const V = [[x[0], x[1], x[2], -dot(x, E)], [y[0], y[1], y[2], -dot(y, E)], [z[0], z[1], z[2], -dot(z, E)]], VP = new Float32Array(16); for (let c = 0; c < 4; c++) { VP[c*4] = V[0][c] * f / asp; VP[c*4+1] = V[1][c] * f; VP[c*4+2] = A * V[2][c] + (c == 3 ? Bb : 0); VP[c*4+3] = -V[2][c]; }
@@ -210,5 +271,5 @@ function draw(ctx, id, t, o = {}) {
   for (const k of s.bells) { gl.uniform1i(u.kind, 1); gl.uniform1i(u.sk, 0); gl.uniform3fv(u.bellC, rgb(o.bell || '#ffd91a')); gl.uniform3fv(u.O, k.C); gl.uniformMatrix3fv(u.K, false, k.K.flat()); gl.bindVertexArray(vaoK); gl.drawElements(gl.TRIANGLES, nK, gl.UNSIGNED_SHORT, 0); }
   gl.bindVertexArray(null); gl.disable(gl.SCISSOR_TEST); ctx.globalCompositeOperation = 'copy'; ctx.imageSmoothingEnabled = ss != 1; ctx.drawImage(cv, 0, 0, W, H, 0, 0, cw, ch); return true;
 }
-return { load, draw, has: id => Object.prototype.hasOwnProperty.call(MV, id), move: id => MV[id], names: l => l.map(g => NAMES[g]) };
+return { load, draw, has: id => typeof id == 'object' ? !!id : Object.prototype.hasOwnProperty.call(MV, id), move: id => typeof id == 'object' ? capMove(id) : MV[id], groups: NAMES, names: l => l.map(g => NAMES[g]) };
 })();

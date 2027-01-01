@@ -5,6 +5,7 @@ A phone workout timer and form guide for kettlebell training. Static files, no b
 - `index.html`: the whole app
 - `sw.js`: offline support
 - `body/`: the 3D figure. The body shape and skeleton come from [MakeHuman](https://github.com/makehumancommunity/makehuman) (CC0). The muscles, poses and drawing code were made for this app.
+- `track/`: body tracking with [MediaPipe Pose](https://github.com/google-ai-edge/mediapipe) (Apache 2.0). It runs on the phone.
 - `version.json`: what the in-app update button checks
 
 To release a change, raise `BUILD` in `index.html` and `build` in `version.json` to the same number, then push.
