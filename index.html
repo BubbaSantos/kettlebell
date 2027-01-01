@@ -191,7 +191,6 @@ ol,ul{margin:8px 0 0;padding-left:22px}li{margin:6px 0}li::marker{font-weight:80
 <button id="his" class="pill" hidden>Add his video clips</button>
 <div><h3>Theme</h3><div id="skl"></div></div>
 <div><h3>App version <span id="ver"></span></h3><button id="up" class="pill">Check for updates</button><p id="upMsg" role="status"></p></div>
-<div><h3>Your data</h3><button id="data" class="pill"></button><p id="dataMsg" role="status" style="margin-top:8px;font-size:15px"></p></div>
 </div></div>
 <style>
 #imp{position:fixed;inset:0;z-index:9;background:var(--bg);overflow-y:auto;padding:max(14px,env(safe-area-inset-top)) 18px max(30px,env(safe-area-inset-bottom))}
@@ -384,7 +383,7 @@ $('mode').onclick=e=>{if(e.target.dataset.v){cfg.mode=e.target.dataset.v;setup()
 $('steps').onclick=e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.s,d=+b.dataset.d,[,lo,hi,st]=STEP[k],v=Math.max(lo,Math.min(hi,cfg[k]+d*(k=='mins'&&cfg.mins+d>=5?5:st)));if(k=='kg')kg=v;cfg[k]=v;setup();$('steps').querySelector(`[data-s=${k}][data-d="${d}"]`).focus()};
 
 /* Updates. RELEASING: raise BUILD here, publish the page, then set the database document app/version to {build, notes}. */
-const BUILD=8,tried=get('upTo',0);let fresh=null;
+const BUILD=9,tried=get('upTo',0);let fresh=null;
 $('ver').textContent=BUILD;
 const upSay=(m,b)=>{$('upMsg').textContent=m;if(b)$('up').textContent=b};
 function seen(x){fresh=x&&+x.build>BUILD?x:null;$('dot').hidden=!fresh;if(fresh){upSay(tried>BUILD?$('upMsg').textContent:`Version ${fresh.build} is ready.${typeof fresh.notes=='string'?' '+fresh.notes:''}`,'Update now');$('cog').setAttribute('aria-label','Settings, update ready')}}
@@ -542,33 +541,18 @@ function shut(){ctl?.abort();ctl=null;dropVid();draft=null;put('draft',null);$('
 function dropVid(){if(vid){URL.revokeObjectURL(vid.src);vid.remove();vid=null}for(const s of shots)URL.revokeObjectURL(s.u);shots=[]}
 const keepDraft=()=>{if(draft)put('draft',draft)};
 $('add').onclick=()=>{$('skins').hidden=true;start('')};
-/* Move workouts and the log between copies as text */
-$('data').textContent=SOLO?'Bring in workouts and log':'Copy my workouts and log';
-$('data').onclick=async()=>{if(SOLO){$('skins').hidden=true;return start('')}
-  const ws=all().slice(1).map(w=>({...w,moves:w.moves.map(({clip,...m})=>m)}));
-  try{await navigator.clipboard.writeText('KBT1'+JSON.stringify({workouts:ws,log:rows(),learnt}));$('dataMsg').textContent='Copied. In the other copy of the app, open settings, tap "Bring in workouts and log" and paste.'}catch{$('dataMsg').textContent='Your phone blocked the copy. Try again.'}};
-function bring(t){
-  const i=t.indexOf('KBT1'),j=JSON.parse(t.slice(i+4));if(i<0||!j)throw 0;let n=0,l=0;
-  for(const w of Array.isArray(j.workouts)?j.workouts:[]){const c=clean(w,1e5);if(!c||find(String(w.id)))continue;delete c.ask;const id=/^k[a-z0-9]{1,20}$/.test(w.id)?w.id:'k'+Date.now().toString(36)+n;
-    mine.push({...c,id,at:num(w.at,0,4e12,Date.now()),moves:c.moves.map((m,k)=>({...m,to:+w.moves[k]?.to?m.to:0,id:id+'-'+k}))});n++}
-  const have=new Set(local.map(x=>x.id));
-  for(const x of Array.isArray(j.log)?j.log:[])if(x&&/^w?[\w-]{1,30}$/.test(x.id)&&!have.has(x.id)){local.push({id:x.id,at:num(x.at,0,4e12,Date.now()),mode:x.mode=='amrap'?'amrap':'rounds',level:x.level=='learn'?'learn':'full',kg:num(x.kg,0,100,20),rounds:num(x.rounds,0,999,0),extra:num(x.extra,0,99,0),secs:num(x.secs,0,99999,0),mins:num(x.mins,0,99,20),feel:str(x.feel,20),wt:str(x.wt,60)});l++}
-  put('log',local);cache();return`Brought in ${n} ${n==1?'workout':'workouts'} and ${l} log ${l==1?'entry':'entries'}.`}
 /* His clips, cut on this phone from the original screen recording */
 const HIS={row:[12,16],clean:[18.5,24.5],swing:[29.5,34],squat:[36.5,44],curl:[48.5,55.4],tricep:[60,67.8],pullover:[72.5,79.5],halo:[89,97],pushup:[112,118]};
-$('his').hidden=!SOLO;
-$('his').onclick=()=>{$('skins').hidden=true;const ask=m=>{show(`<div class="top" style="padding:0"><h1>Add his clips</h1><button id="iX">Close</button></div>${m?`<p class="warn" role="alert">${esc(m)}</p>`:''}<p>Choose the same King Leonidas screen recording you first sent to Claude, untrimmed. It should be about 2 minutes 9 seconds long. The clips are cut and kept on this phone only.</p><label class="file big">Choose recording<input type="file" id="iFile" accept="video/*"></label>`);
+const hisLeft=()=>{$('his').hidden=!SOLO||MOVES.every(m=>m.clip&&blobs[m.clip.id])};kit.then(hisLeft);
+$('his').onclick=()=>{$('skins').hidden=true;const ask=m=>{show(`<div class="top" style="padding:0"><h1>Add his clips</h1><button id="iX">Close</button></div>${m?`<p class="warn" role="alert">${esc(m)}</p>`:''}<p>Choose your original King Leonidas screen recording, untrimmed. It should be about 2 minutes 9 seconds long. The clips are cut and kept on this phone only.</p><label class="file big">Choose recording<input type="file" id="iFile" accept="video/*"></label>`);
   $('iX').onclick=shut;$('iFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;let off=false;busyView('Opening the recording');$('iStop').onclick=()=>{off=true;shut()};
     try{await kit;if(!as)throw'store';const v=await load(f);if(Math.abs(v.duration-129.4)>2)throw'wrong';
       const got=get('firstClips',{});let i=0;for(const m of MOVES){if(off)return;const o=got[m.id],[at,to]=HIS[m.id];m.clip=await clip(v,{at,to},[0,.056,.879,.729],q=>prog(`Making clip ${i+1} of 9`,(i+q)/9));got[m.id]=m.clip;put('firstClips',got);if(o)as.delete(o.id).catch(()=>{});i++}
-      if(off)return;shut();tab('moves')}
+      if(off)return;hisLeft();shut();tab('moves')}
     catch(x){if(!off)ask(x=='wrong'?'That doesn\'t look like the same recording, because its length is different.':x=='store'?'This phone isn\'t letting the app store clips.':'That recording wouldn\'t open. Please try again.')}}};ask('')};
 function start(msg,note=''){
   dropVid();
-  if(SOLO){
-    show(`<div class="top" style="padding:0"><h1>Add a workout</h1><button id="iX">Close</button></div>${msg?`<p class="warn" role="alert">${esc(msg)}</p>`:''}<button class="go" id="iHand">Type one in</button><div class="set"><h2>From the Claude version</h2><p>Claude can only read new videos in the Claude version. Add the workout there, open its settings and tap "Copy my workouts and log". Then paste here.</p><label>Paste here<textarea id="iNote" rows="4"></textarea></label><button class="pill" id="iIn">Bring it in</button></div><p class="soft">After that, tap Edit on the workout and choose its recording to add clips.</p>`);
-    $('iX').onclick=shut;$('iIn').onclick=()=>{let m;try{m=bring($('iNote').value)}catch{m='That doesn\'t look like a copy from the app. Copy it again, then paste the whole thing.'}setup();start(m)};
-    $('iHand').onclick=()=>{draft={title:'',by:'',mode:'rounds',rounds:3,rest:90,mins:20,gap:0,kg:0,moves:[blank()],ask:[]};review()};return}
+  if(SOLO){draft={title:'',by:'',mode:'rounds',rounds:3,rest:90,mins:20,gap:0,kg:0,moves:[blank()],ask:[]};return review()}
   show(`<div class="top" style="padding:0"><h1>Add a workout</h1><button id="iX">Close</button></div>${msg?`<p class="warn" role="alert">${esc(msg)}</p>`:''}
   <p>Screen-record the whole video once through, then choose it here. Claude reads the exercises, reps and rounds from it.</p>
   <label>Caption or notes (optional)<textarea id="iNote" rows="3" placeholder="Paste the caption if it lists reps, rounds or rest"></textarea></label>
@@ -665,7 +649,7 @@ function edit(w){dropVid();draft=JSON.parse(JSON.stringify(w));draft.ask=[];revi
 function review(msg=''){
   const D=draft,old=!!D.id,step=(k,l)=>`<div class="step"><span>${l}</span><div><button data-q="${k}" data-d="-1" aria-label="Less ${l}">−</button><b>${STEP[k][4](D[k])}</b><button data-q="${k}" data-d="1" aria-label="More ${l}">+</button></div></div>`;
   const y=$('imp').hidden?0:$('imp').scrollTop,was=!!$('rT');
-  show(`<div class="top" style="padding:0"><h1>${old?'Edit workout':'Check it over'}</h1><button id="iX">${old?'Cancel':'Discard'}</button></div>
+  show(`<div class="top" style="padding:0"><h1>${old?'Edit workout':SOLO?'Add a workout':'Check it over'}</h1><button id="iX">${old?'Cancel':'Discard'}</button></div>
   ${msg?`<p class="warn" role="alert">${esc(msg)}</p>`:''}
   ${D.ask?.length?`<div class="warn"><h3>Worth checking</h3><ul>${D.ask.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
   <label>Workout name<input id="rT" maxlength="60" value="${esc(D.title)}"></label>
