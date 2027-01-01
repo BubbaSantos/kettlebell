@@ -1,1 +1,11 @@
-# kettlebell
+# Kettlebell trainer
+
+A phone workout timer and form guide for kettlebell training. Static files, no build step, no server.
+
+- `index.html`: the whole app
+- `sw.js`: offline support
+- `version.json`: what the in-app update button checks
+
+To release a change, raise `BUILD` in `index.html` and `build` in `version.json` to the same number, then push.
+
+Workouts, the log and video clips stay in the browser on each device. Deleting the Home Screen app deletes them.
